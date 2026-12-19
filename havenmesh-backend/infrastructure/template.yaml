@@ -1,63 +1,132 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: HavenMesh local-first backend deployment template; deploy only after local integration is verified.
+Description: HavenMesh AWS deployment for Mumbai. One FastAPI Lambda, HTTP API, Cognito, DynamoDB, Amplify Hosting, and CloudWatch logs.
+
 Parameters:
-  CognitoUserPoolId:
+  GitHubRepositoryUrl:
     Type: String
-  CognitoClientId:
+    Default: https://github.com/2400031146/Winterhacks
+    Description: Public or private GitHub repository containing this project.
+  GitHubAccessToken:
     Type: String
-  CognitoRegion:
+    NoEcho: true
+    MinLength: 1
+    Description: GitHub token used by Amplify to connect to the repository. Pass securely at deploy time; never commit it.
+  FrontendBranch:
     Type: String
-    Default: ap-south-1
+    Default: main
+  FrontendOrigin:
+    Type: String
+    Default: http://localhost:5173
+    Description: Set to the deployed Amplify branch URL after the first stack deployment, then redeploy to lock CORS to that origin.
+  CognitoCallbackUrls:
+    Type: CommaDelimitedList
+    Default: http://localhost:5173
+    Description: Local callback during development. Add the deployed Amplify URL when configuring hosted sign-in.
+
 Resources:
+  HavenMeshUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: HavenMeshUsers
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+      Schema:
+        - Name: requested_org
+          AttributeDataType: String
+          Mutable: true
+          StringAttributeConstraints: {MinLength: '1', MaxLength: '100'}
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+
+  HavenMeshUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: HavenMeshWeb
+      UserPoolId: !Ref HavenMeshUserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile, havenmesh/read, havenmesh/write]
+      CallbackURLs: !Ref CognitoCallbackUrls
+      LogoutURLs: !Ref CognitoCallbackUrls
+      SupportedIdentityProviders: [COGNITO]
+
+  HavenMeshResourceServer:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref HavenMeshUserPool
+      Identifier: havenmesh
+      Name: HavenMesh API
+      Scopes:
+        - ScopeName: read
+          ScopeDescription: Read HavenMesh operational data
+        - ScopeName: write
+          ScopeDescription: Change HavenMesh operational data
+
+  PlatformAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: {GroupName: PLATFORM_ADMIN, UserPoolId: !Ref HavenMeshUserPool, Description: Platform administration}
+  NetworkCoordinatorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: {GroupName: NETWORK_COORDINATOR, UserPoolId: !Ref HavenMeshUserPool, Description: Network coordination}
+  FacilityManagerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: {GroupName: FACILITY_MANAGER, UserPoolId: !Ref HavenMeshUserPool, Description: Facility operations}
+  InventoryCoordinatorGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: {GroupName: INVENTORY_COORDINATOR, UserPoolId: !Ref HavenMeshUserPool, Description: Inventory coordination}
+  FieldVolunteerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: {GroupName: FIELD_VOLUNTEER, UserPoolId: !Ref HavenMeshUserPool, Description: Volunteer transfers}
+  MaintenanceStaffGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: {GroupName: MAINTENANCE_STAFF, UserPoolId: !Ref HavenMeshUserPool, Description: Facility maintenance}
+
   HavenMeshApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      CorsConfiguration:
+        AllowOrigins: [!Ref FrontendOrigin]
+        AllowHeaders: [Authorization, Content-Type, Accept, Idempotency-Key, X-Correlation-Id]
+        AllowMethods: [GET, POST, PATCH, OPTIONS]
+        MaxAge: 600
       Auth:
         Authorizers:
           CognitoJwt:
             IdentitySource: '$request.header.Authorization'
             JwtConfiguration:
-              issuer: !Sub 'https://cognito-idp.${CognitoRegion}.amazonaws.com/${CognitoUserPoolId}'
-              audience: [!Ref CognitoClientId]
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${HavenMeshUserPool}'
+              audience: [!Ref HavenMeshUserPoolClient]
         DefaultAuthorizer: CognitoJwt
-  HavenMeshFunction:
-    Type: AWS::Serverless::Function
-    Properties:
-      Runtime: python3.12
-      Handler: app.lambda_handler.handler
-      CodeUri: ..
-      MemorySize: 512
-      Timeout: 30
-      Environment:
-        Variables:
-          APP_ENV: production
-          API_V1_PREFIX: /api/v1
-          DYNAMODB_ENDPOINT_URL: ''
-          DYNAMODB_TABLE_NAME: !Ref HavenMeshTable
-          COGNITO_USER_POOL_ID: !Ref CognitoUserPoolId
-          COGNITO_CLIENT_ID: !Ref CognitoClientId
-          COGNITO_REGION: !Ref CognitoRegion
-          DEV_AUTH_ENABLED: 'false'
-      Policies:
-        - DynamoDBCrudPolicy:
-            TableName: !Ref HavenMeshTable
-      Events:
-        Api:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref HavenMeshApi
-            Path: /{proxy+}
-            Method: ANY
-        Root:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref HavenMeshApi
-            Path: /
-            Method: ANY
+
   HavenMeshTable:
     Type: AWS::DynamoDB::Table
     Properties:
+      TableName: havenmesh-${AWS::StackName}
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - {AttributeName: PK, AttributeType: S}
@@ -87,7 +156,109 @@ Resources:
             - {AttributeName: GSI3PK, KeyType: HASH}
             - {AttributeName: GSI3SK, KeyType: RANGE}
           Projection: {ProjectionType: ALL}
+
+  HavenMeshFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub HavenMesh-${AWS::StackName}
+      Runtime: python3.12
+      Handler: app.lambda_handler.handler
+      CodeUri: ..
+      MemorySize: 512
+      Timeout: 30
+      Environment:
+        Variables:
+          APP_ENV: production
+          API_V1_PREFIX: /api/v1
+          DYNAMODB_ENDPOINT_URL: ''
+          DYNAMODB_TABLE_NAME: !Ref HavenMeshTable
+          COGNITO_USER_POOL_ID: !Ref HavenMeshUserPool
+          COGNITO_CLIENT_ID: !Ref HavenMeshUserPoolClient
+          COGNITO_REGION: !Ref AWS::Region
+          DEV_AUTH_ENABLED: 'false'
+          CORS_ORIGINS: !Ref FrontendOrigin
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref HavenMeshTable
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action: [logs:CreateLogStream, logs:PutLogEvents]
+              Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/HavenMesh-${AWS::StackName}:*'
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HavenMeshApi
+            Path: /{proxy+}
+            Method: ANY
+        Root:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HavenMeshApi
+            Path: /
+            Method: ANY
+
+  HavenMeshFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DependsOn: HavenMeshFunction
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/HavenMesh-${AWS::StackName}'
+      RetentionInDays: 14
+
+  HavenMeshAmplifyApp:
+    Type: AWS::Amplify::App
+    Properties:
+      Name: HavenMesh
+      Repository: !Ref GitHubRepositoryUrl
+      AccessToken: !Ref GitHubAccessToken
+      Platform: WEB
+      EnableBranchAutoBuild: true
+      EnvironmentVariables:
+        - {Name: AMPLIFY_MONOREPO_APP_ROOT, Value: pixel-perfect-vision-main}
+        - {Name: VITE_API_BASE_URL, Value: !Sub 'https://${HavenMeshApi}.execute-api.${AWS::Region}.amazonaws.com'}
+        - {Name: VITE_COGNITO_REGION, Value: !Ref AWS::Region}
+        - {Name: VITE_COGNITO_USER_POOL_ID, Value: !Ref HavenMeshUserPool}
+        - {Name: VITE_COGNITO_CLIENT_ID, Value: !Ref HavenMeshUserPoolClient}
+      BuildSpec: |
+        version: 1
+        applications:
+          - appRoot: pixel-perfect-vision-main
+            frontend:
+              phases:
+                preBuild:
+                  commands:
+                    - npm install
+                build:
+                  commands:
+                    - npm run build
+              artifacts:
+                baseDirectory: dist
+                files:
+                  - '**/*'
+              cache:
+                paths:
+                  - node_modules/**/*
+
+  HavenMeshAmplifyBranch:
+    Type: AWS::Amplify::Branch
+    Properties:
+      AppId: !GetAtt HavenMeshAmplifyApp.AppId
+      BranchName: !Ref FrontendBranch
+      EnableAutoBuild: true
+      Framework: Vite
+
 Outputs:
   ApiUrl:
+    Description: API Gateway HTTP API base URL
     Value: !Sub 'https://${HavenMeshApi}.execute-api.${AWS::Region}.amazonaws.com'
-
+  UserPoolId:
+    Value: !Ref HavenMeshUserPool
+  UserPoolClientId:
+    Value: !Ref HavenMeshUserPoolClient
+  AmplifyAppId:
+    Value: !GetAtt HavenMeshAmplifyApp.AppId
+  AmplifyBranchUrl:
+    Value: !Sub 'https://${FrontendBranch}.${HavenMeshAmplifyApp.DefaultDomain}'
+  DynamoDBTableName:
+    Value: !Ref HavenMeshTable

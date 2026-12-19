@@ -9,7 +9,8 @@ async function req<T>(method: string, path: string, body?: unknown, idempotencyK
   const s = getSession();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (s?.idToken) headers["Authorization"] = `Bearer ${s.idToken}`;
+  const bearer = s?.accessToken ?? s?.idToken;
+  if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   let res: Response;
   try {

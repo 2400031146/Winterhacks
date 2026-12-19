@@ -37,7 +37,15 @@ def _verify_cognito(token: str):
         with urllib.request.urlopen(issuer+"/.well-known/jwks.json",timeout=5) as r: jwks=json.loads(r.read())
         header=jwt.get_unverified_header(token); key=next(k for k in jwks["keys"] if k["kid"]==header["kid"])
         claims=jwt.decode(token,key,algorithms=["RS256"],issuer=issuer,options={"verify_aud":False})
-        if claims.get("token_use")!="id" or claims.get("aud")!=s.cognito_client_id: raise ValueError("token type or audience")
+        token_use=claims.get("token_use")
+        # Cognito ID tokens identify the app with `aud`; access tokens use `client_id`.
+        # API Gateway's JWT authorizer validates the same issuer and client audience first.
+        if token_use=="id":
+            if claims.get("aud")!=s.cognito_client_id: raise ValueError("ID token audience")
+        elif token_use=="access":
+            if claims.get("client_id")!=s.cognito_client_id: raise ValueError("access token client")
+        else:
+            raise ValueError("token use")
         user=store.get("User",claims["sub"])
         if not user:
             org=claims.get("custom:requested_org")
