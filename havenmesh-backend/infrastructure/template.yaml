@@ -118,7 +118,9 @@ Resources:
     Type: AWS::Serverless::HttpApi
     Properties:
       CorsConfiguration:
-        AllowOrigins: [!Ref FrontendOrigin]
+        AllowOrigins:
+          - https://main.ddrnihmqzlnej.amplifyapp.com
+          - http://localhost:5173
         AllowHeaders: [Authorization, Content-Type, Accept, Idempotency-Key, X-Correlation-Id]
         AllowMethods: [GET, POST, PATCH, OPTIONS]
         MaxAge: 600
