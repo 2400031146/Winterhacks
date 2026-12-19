@@ -48,9 +48,9 @@ def _verify_cognito(token: str):
             raise ValueError("token use")
         user=store.get("User",claims["sub"])
         if not user:
-            org=claims.get("custom:requested_org")
-            organization=store.get("Organization",org) if org else None
-            if not organization or organization.get("status")!="ACTIVE": raise ApiProblem(403,"ORGANIZATION_REQUIRED","An approved organization is required.")
+            # Demo onboarding defaults to KLU; organization approval is not
+            # required for the Winter Hacks demo flow.
+            org=claims.get("custom:requested_org") or "KLU"
             user=store.put("User",{"userId":claims["sub"],"name":claims.get("name",claims.get("email","User")),"email":claims.get("email",""),"role":"FIELD_VOLUNTEER","organizationId":org,"facilityIds":[],"availability":"AVAILABLE","responsibilities":"","onboarded":False,"version":1,"createdAt":now()},create_only=True)
         return user
     except ApiProblem: raise
