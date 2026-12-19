@@ -1,0 +1,24 @@
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:2.5.2
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data"
+    working_dir: /home/dynamodblocal
+    ports: ["8000:8000"]
+    volumes: ["dynamodb-data:/home/dynamodblocal/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/8000'"]
+      interval: 5s
+      timeout: 2s
+      retries: 20
+  api:
+    build: .
+    env_file: .env
+    environment:
+      DYNAMODB_ENDPOINT_URL: http://dynamodb:8000
+    ports: ["8001:8000"]
+    depends_on:
+      dynamodb: {condition: service_healthy}
+    command: sh -c "python -m app.database.bootstrap && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+volumes:
+  dynamodb-data:
+

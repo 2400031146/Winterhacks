@@ -1,0 +1,339 @@
+/*
+ * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+ * - Keep every @import in this top block, above @theme and the rest of the file. Install an
+ *   npm package before @importing its CSS. Never @import a remote URL (web fonts, CDN CSS): the
+ *   build resolves @import from the filesystem. Load those with a <link> in the head() of
+ *   src/routes/__root.tsx and name the family in a --font-* token in @theme inline below.
+ */
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+@import "leaflet/dist/leaflet.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design system definition.
+ *
+ * The design lives in this file: oklch color tokens on the shadcn variables
+ * (--background, --foreground, --primary, --secondary, --muted, --accent, ...) plus
+ * new tokens as needed, font tokens, and custom styles and animations.
+ *
+ * The @theme inline block maps CSS custom properties to Tailwind utility
+ * classes (e.g. --color-primary -> bg-primary, text-primary).
+ *
+ * The :root and .dark blocks define the actual color values using oklch.
+ * All colors MUST use oklch format.
+ *
+ * To add a new semantic color:
+ * 1. Add the variable to :root (light value) and .dark (dark value)
+ * 2. Register it in @theme inline as --color-<name>: var(--<name>)
+ */
+
+@theme inline {
+  --font-sans: "Geist", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  /* Aurora Glass tokens */
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-mint: var(--mint);
+  --color-emerald: var(--emerald);
+  --color-amber: var(--amber);
+  --color-coral: var(--coral);
+  --color-ice: var(--ice);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-glass: var(--glass-1);
+  --color-glass-soft: var(--glass-2);
+  --color-glass-strong: var(--glass-3);
+  --color-hairline: var(--glass-border);
+}
+
+/* Light theme — pearl, mist, deep forest */
+:root {
+  --radius: 0.75rem;
+  --background: oklch(0.976 0.006 137.8);
+  --surface: oklch(1 0 0);
+  --surface-raised: oklch(0.949 0.011 141.3);
+  --foreground: oklch(0.225 0.035 170);
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.992 0.004 140);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.376 0.063 168.2);
+  --primary-foreground: oklch(0.985 0.006 140);
+  --secondary: oklch(0.376 0.063 168.2 / 8%);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.376 0.063 168.2 / 5%);
+  --muted-foreground: oklch(0.225 0.035 170 / 68%);
+  --accent: oklch(0.376 0.063 168.2 / 10%);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.56 0.16 30);
+  --destructive-foreground: oklch(0.985 0.006 140);
+  --border: oklch(0.376 0.063 168.2 / 16%);
+  --input: oklch(0.376 0.063 168.2 / 22%);
+  --ring: oklch(0.609 0.118 160.1);
+  --mint: oklch(0.891 0.066 157);
+  --emerald: oklch(0.609 0.118 160.1);
+  --amber: oklch(0.754 0.125 75.1);
+  --coral: oklch(0.66 0.14 32);
+  --ice: oklch(0.62 0.08 227);
+  --ok: oklch(0.47 0.1 160);
+  --warn: oklch(0.52 0.11 72);
+  --danger: oklch(0.52 0.15 30);
+  --info: oklch(0.46 0.08 230);
+  --glass-1: oklch(1 0 0 / 72%);
+  --glass-2: oklch(1 0 0 / 55%);
+  --glass-3: oklch(1 0 0 / 86%);
+  --glass-border: oklch(0.376 0.063 168.2 / 14%);
+  --glass-highlight: oklch(1 0 0 / 90%);
+  --shadow-1: 0 1px 2px oklch(0.3 0.05 168 / 6%), 0 8px 24px -12px oklch(0.3 0.05 168 / 18%);
+  --shadow-2: 0 2px 6px oklch(0.3 0.05 168 / 8%), 0 24px 48px -20px oklch(0.3 0.05 168 / 28%);
+  --aurora-a: oklch(0.891 0.066 157 / 55%);
+  --aurora-b: oklch(0.826 0.063 227 / 30%);
+  --grid-line: oklch(0.376 0.063 168.2 / 7%);
+  --chart-1: oklch(0.609 0.118 160.1);
+  --chart-2: oklch(0.376 0.063 168.2);
+  --chart-3: oklch(0.754 0.125 75.1);
+  --chart-4: oklch(0.66 0.14 32);
+  --chart-5: oklch(0.62 0.08 227);
+  --sidebar: var(--glass-2);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--glass-border);
+  --sidebar-ring: var(--ring);
+}
+
+/* Dark theme — midnight forest, aurora mint */
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.2 0.027 178);
+  --surface: oklch(0.241 0.036 170.4);
+  --surface-raised: oklch(0.292 0.045 171.4);
+  --foreground: oklch(0.972 0.007 145.5);
+  --card: oklch(0.241 0.036 170.4);
+  --popover: oklch(0.262 0.04 171);
+  --primary: oklch(0.894 0.097 156.5);
+  --primary-foreground: oklch(0.2 0.027 178);
+  --secondary: oklch(1 0 0 / 7%);
+  --muted: oklch(1 0 0 / 4.5%);
+  --muted-foreground: oklch(0.972 0.007 145.5 / 70%);
+  --accent: oklch(1 0 0 / 12%);
+  --destructive: oklch(0.736 0.113 32.1);
+  --destructive-foreground: oklch(0.2 0.027 178);
+  --border: oklch(1 0 0 / 15%);
+  --input: oklch(1 0 0 / 18%);
+  --ring: oklch(0.894 0.097 156.5);
+  --mint: oklch(0.894 0.097 156.5);
+  --emerald: oklch(0.749 0.144 160.2);
+  --amber: oklch(0.821 0.116 74.1);
+  --coral: oklch(0.736 0.113 32.1);
+  --ice: oklch(0.826 0.063 227);
+  --ok: oklch(0.749 0.144 160.2);
+  --warn: oklch(0.821 0.116 74.1);
+  --danger: oklch(0.736 0.113 32.1);
+  --info: oklch(0.826 0.063 227);
+  --glass-1: oklch(1 0 0 / 7%);
+  --glass-2: oklch(1 0 0 / 4.5%);
+  --glass-3: oklch(1 0 0 / 12%);
+  --glass-border: oklch(1 0 0 / 15%);
+  --glass-highlight: oklch(1 0 0 / 14%);
+  --shadow-1: 0 1px 2px oklch(0 0 0 / 30%), 0 12px 32px -16px oklch(0 0 0 / 55%);
+  --shadow-2: 0 2px 8px oklch(0 0 0 / 35%), 0 32px 64px -24px oklch(0 0 0 / 70%);
+  --aurora-a: oklch(0.749 0.144 160.2 / 16%);
+  --aurora-b: oklch(0.826 0.063 227 / 9%);
+  --grid-line: oklch(1 0 0 / 5%);
+  --chart-1: oklch(0.894 0.097 156.5);
+  --chart-2: oklch(0.749 0.144 160.2);
+  --chart-3: oklch(0.821 0.116 74.1);
+  --chart-4: oklch(0.736 0.113 32.1);
+  --chart-5: oklch(0.826 0.063 227);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-feature-settings: "ss01", "cv11";
+    overflow-x: hidden;
+    min-height: 100dvh;
+  }
+  /* Environmental aurora light: fixed, soft, two sources only */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(60rem 34rem at 12% -8%, var(--aurora-a), transparent 62%),
+      radial-gradient(48rem 30rem at 96% 4%, var(--aurora-b), transparent 60%);
+  }
+  h1, h2, h3, h4 {
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--mint) 45%, transparent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Glass material — four depths */
+@utility glass {
+  background: var(--glass-1);
+  backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-1);
+}
+@utility glass-nav {
+  background: var(--glass-2);
+  backdrop-filter: blur(28px) saturate(160%);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+@utility glass-float {
+  background: var(--glass-3);
+  backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-2);
+}
+@utility glass-modal {
+  background: color-mix(in oklab, var(--popover) 88%, transparent);
+  backdrop-filter: blur(36px) saturate(160%);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-2);
+}
+/* Opaque operational surface for dense tables and forms */
+@utility surface {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-1);
+}
+@utility mono-ref {
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+@utility mesh-grid {
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes hm-flow {
+  to { stroke-dashoffset: -64; }
+}
+@keyframes hm-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(1); }
+  50% { opacity: 0; transform: scale(2.2); }
+}
+@keyframes hm-draw {
+  from { stroke-dashoffset: 240; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes hm-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hm-travel {
+  from { offset-distance: 0%; }
+  to { offset-distance: 100%; }
+}
+.hm-travel { offset-distance: 0%; animation: hm-travel 5s linear infinite; }
+.hm-flow { stroke-dasharray: 6 10; animation: hm-flow 2.4s linear infinite; }
+.hm-pulse { transform-origin: center; transform-box: fill-box; animation: hm-pulse 2.8s ease-out infinite; }
+.hm-draw { stroke-dasharray: 240; animation: hm-draw 1.6s ease-in-out infinite alternate; }
+.hm-rise { animation: hm-rise 0.35s ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-flow, .hm-pulse, .hm-draw, .hm-rise, .hm-travel { animation: none; }
+}
+
+/* Leaflet inside Aurora Glass */
+.leaflet-container {
+  background: var(--surface);
+  font-family: var(--font-sans);
+  border-radius: inherit;
+}
+.dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(128deg) saturate(0.55) brightness(0.82) contrast(0.92);
+}
+.leaflet-control-attribution {
+  background: color-mix(in oklab, var(--card) 80%, transparent) !important;
+  color: var(--muted-foreground) !important;
+  font-size: 10px;
+}
+.leaflet-control-attribution a { color: inherit !important; }
+.leaflet-bar a {
+  background: var(--card) !important;
+  color: var(--foreground) !important;
+  border-color: var(--border) !important;
+}
+.hm-marker { background: transparent; border: 0; }
