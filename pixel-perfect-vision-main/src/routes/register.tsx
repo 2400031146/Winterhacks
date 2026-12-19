@@ -6,7 +6,7 @@ import { AuthFrame } from "@/components/auth/AuthFrame";
 import { ErrorPanel, Field, Select, Spinner, TextInput } from "@/components/common/ui";
 import { Button } from "@/components/ui/button";
 import { DEMO_MODE } from "@/services/api";
-import { signInDemo, signUp } from "@/services/auth";
+import { confirmSignUp, resendSignUpCode, signInDemo, signUp } from "@/services/auth";
 import { demoOrganizations, registerDemoUser } from "@/services/mock/demo-backend";
 
 export const Route = createFileRoute("/register")({
@@ -34,10 +34,51 @@ function Register() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [organizationId, setOrganizationId] = useState(orgs[0]?.organizationId ?? "");
+  const [confirmationCode, setConfirmationCode] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [resending, setResending] = useState(false);
+
+  const showCodeForm = () => {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      setErrors({ email: "Enter the email address you registered with" });
+      return;
+    }
+    setErrors({});
+    setError(null);
+    setSent(true);
+  };
+
+  const confirmEmail = async () => {
+    if (!confirmationCode.trim()) {
+      setErrors({ code: "Enter the confirmation code from your email" });
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await confirmSignUp(email, confirmationCode);
+      await navigate({ to: "/login" });
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resendCode = async () => {
+    setResending(true);
+    setError(null);
+    try {
+      await resendSignUpCode(email);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setResending(false);
+    }
+  };
 
   const submit = async () => {
     const e: Record<string, string> = {};
@@ -68,8 +109,18 @@ function Register() {
 
   if (sent) {
     return (
-      <AuthFrame title="Confirm your email" description={`We sent a confirmation link to ${email}.`} footer={<Link to="/login" className="text-primary hover:underline">Back to sign in</Link>}>
-        <p className="flex items-start gap-3 text-sm"><MailCheck className="mt-0.5 size-5 shrink-0 text-primary" />Open the link in that email, then sign in. Your account starts with no facility access; a coordinator in your organization grants it.</p>
+      <AuthFrame title="Confirm your email" description={`Enter the confirmation code sent to ${email}.`} footer={<Link to="/login" className="text-primary hover:underline">Back to sign in</Link>}>
+        <form className="space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); void confirmEmail(); }}>
+          <Field label="Confirmation code" required error={errors["code"]}>
+            <TextInput inputMode="numeric" autoComplete="one-time-code" value={confirmationCode} onChange={(e) => setConfirmationCode(e.target.value)} className="font-mono" required />
+          </Field>
+          {!!error && <ErrorPanel error={error} />}
+          <Button type="submit" className="w-full" disabled={busy}>{busy && <Spinner />} Confirm email</Button>
+          <p className="text-center text-sm text-muted-foreground">
+            Didn’t receive a code? <button type="button" className="text-primary hover:underline" onClick={() => void resendCode()} disabled={resending}>{resending ? "Sending…" : "Resend code"}</button>
+          </p>
+          <p className="flex items-start gap-3 text-xs text-muted-foreground"><MailCheck className="mt-0.5 size-4 shrink-0 text-primary" />After confirmation, sign in. A coordinator in your organization grants facility access.</p>
+        </form>
       </AuthFrame>
     );
   }
@@ -87,6 +138,9 @@ function Register() {
         <p className="text-xs text-muted-foreground">Administrator and coordinator roles cannot be requested here. They are granted by a platform administrator.</p>
         {!!error && <ErrorPanel error={error} />}
         <Button type="submit" className="w-full" disabled={busy}>{busy && <Spinner />} Create account</Button>
+        <p className="text-center text-sm text-muted-foreground">
+          Already received a code? <button type="button" className="text-primary hover:underline" onClick={showCodeForm}>Confirm email</button>
+        </p>
       </form>
     </AuthFrame>
   );

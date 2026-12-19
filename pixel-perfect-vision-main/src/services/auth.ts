@@ -77,6 +77,12 @@ export async function signUp(input: { email: string; password: string; name: str
   });
 }
 
+export const confirmSignUp = (email: string, code: string) =>
+  cognito("ConfirmSignUp", { Username: email.trim(), ConfirmationCode: code.trim() });
+
+export const resendSignUpCode = (email: string) =>
+  cognito("ResendConfirmationCode", { Username: email.trim() });
+
 export const requestPasswordReset = (email: string) => cognito("ForgotPassword", { Username: email.trim() });
 export const confirmPasswordReset = (email: string, code: string, password: string) =>
   cognito("ConfirmForgotPassword", { Username: email.trim(), ConfirmationCode: code.trim(), Password: password });
