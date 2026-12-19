@@ -1,6 +1,9 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: HavenMesh AWS deployment for Mumbai. One FastAPI Lambda, HTTP API, Cognito, DynamoDB, Amplify Hosting, and CloudWatch logs.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
 
 Parameters:
   GitHubRepositoryUrl:
@@ -52,6 +55,11 @@ Resources:
 
   HavenMeshUserPoolClient:
     Type: AWS::Cognito::UserPoolClient
+    DependsOn: HavenMeshResourceServer
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The app client advertises custom OAuth scopes defined by the HavenMesh resource server.
+        must: Create the resource server before creating the app client so scope validation succeeds.
     Properties:
       ClientName: HavenMeshWeb
       UserPoolId: !Ref HavenMeshUserPool
