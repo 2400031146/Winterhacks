@@ -9,7 +9,9 @@ async function req<T>(method: string, path: string, body?: unknown, idempotencyK
   const s = getSession();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const bearer = s?.accessToken ?? s?.idToken;
+  // The backend bootstraps a user's organization from Cognito custom attributes,
+  // which are present in the ID token. Keep the access token as a fallback.
+  const bearer = s?.idToken ?? s?.accessToken;
   if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   let res: Response;
