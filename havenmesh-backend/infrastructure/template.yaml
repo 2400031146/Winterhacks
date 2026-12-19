@@ -208,6 +208,14 @@ Resources:
             ApiId: !Ref HavenMeshApi
             Path: /
             Method: ANY
+        CorsPreflight:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HavenMeshApi
+            Path: /{proxy+}
+            Method: OPTIONS
+            Auth:
+              Authorizer: NONE
 
   HavenMeshFunctionLogGroup:
     Type: AWS::Logs::LogGroup
