@@ -63,7 +63,7 @@ It is designed for organizations that manage shelters throughout the working day
 
 ---
 
-## ◈ THE OPERATIONAL WORKFLOW
+## ◈ THE OPERATIONAL WORKFLOW FOLLOWED
 
 The central idea is simple: understand what each facility has, identify what it needs, and coordinate resources across the network.
 
