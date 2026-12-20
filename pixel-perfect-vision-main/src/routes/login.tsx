@@ -40,6 +40,15 @@ function Login() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const publicDemoAccounts = [
+    ["Platform admin", "demo.admin@havenmesh.app", "HavenMeshAdmin!2026"],
+    ["Network coordinator", "demo.coordinator@havenmesh.app", "HavenMeshCoord!2026"],
+    ["Facility manager", "demo.manager@havenmesh.app", "HavenMeshManage!2026"],
+    ["Inventory coordinator", "demo.inventory@havenmesh.app", "HavenMeshStock!2026"],
+    ["Field volunteer", "demo.volunteer@havenmesh.app", "HavenMeshVolunteer!2026"],
+    ["Maintenance staff", "demo.maintenance@havenmesh.app", "HavenMeshRepair!2026"],
+  ] as const;
+
   const enter = async (label: string, fn: () => Promise<void> | void) => {
     setBusy(label);
     setError(null);
@@ -83,14 +92,14 @@ function Login() {
           </Field>
           <Button type="submit" className="w-full" disabled={!!busy}>{busy && <Spinner />} Sign in</Button>
           <p className="text-center text-sm"><Link to="/forgot-password" className="text-muted-foreground hover:text-foreground hover:underline">Forgot your password?</Link></p>
-          <div className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-sm" aria-label="Public demo account">
-            <p className="font-medium">Winter Hacks demo account</p>
-            <p className="text-muted-foreground">Email: winterhacks.demo@havenmesh.app</p>
-            <p className="text-muted-foreground">Password: HavenMeshDemo!2026</p>
-            <p className="text-xs text-muted-foreground">Restricted field volunteer demo; no facility access.</p>
-            <Button type="button" variant="secondary" size="sm" onClick={() => { setEmail("winterhacks.demo@havenmesh.app"); setPassword("HavenMeshDemo!2026"); }}>
-              Fill demo credentials
-            </Button>
+          <div className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-sm" aria-label="Public demo accounts">
+            <p className="font-medium">Winter Hacks demo accounts · KLU</p>
+            {publicDemoAccounts.map(([role, demoEmail, demoPassword]) => (
+              <div key={demoEmail} className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+                <div className="min-w-0"><p className="font-medium">{role}</p><p className="truncate text-xs text-muted-foreground">{demoEmail} · {demoPassword}</p></div>
+                <Button type="button" variant="secondary" size="sm" onClick={() => { setEmail(demoEmail); setPassword(demoPassword); }}>Use</Button>
+              </div>
+            ))}
           </div>
         </form>
       )}
