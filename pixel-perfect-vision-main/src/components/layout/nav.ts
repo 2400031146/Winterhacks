@@ -17,7 +17,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Network",
     items: [
-      { to: "/network/dashboard", label: "Network overview", icon: LayoutDashboard, roles: [PA, NC, FM, IC, MS] },
+      { to: "/network/dashboard", label: "Network overview", icon: LayoutDashboard, roles: [PA, NC, FM] },
       { to: "/facilities", label: "Facilities", icon: Building2, roles: [PA, NC, FM, IC, MS] },
       { to: "/capacity", label: "Capacity and placement", icon: BedDouble, roles: [NC, FM] },
     ],

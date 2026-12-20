@@ -19,7 +19,6 @@ export function VolunteerWorkspace({ view }: { view: "dashboard" | "tasks" | "tr
   const me = useMe();
   const { data: transfers } = useSuspenseQuery(q.transfers());
   const { data: facilities } = useSuspenseQuery(q.facilities());
-  const { data: staff } = useSuspenseQuery(q.staff());
   const [openId, setOpenId] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const fname = (id: string) => facilities.find((f) => f.facilityId === id)?.name ?? id;
@@ -52,7 +51,7 @@ export function VolunteerWorkspace({ view }: { view: "dashboard" | "tasks" | "tr
                   </span>
                   <StatusBadge value={t.status} />
                 </button>
-                {openHere && <div className="border-t border-border/70 p-4"><TransferPanel key={`${t.transferId}-${t.version}`} transfer={t} facilities={facilities} staff={staff} /></div>}
+                {openHere && <div className="border-t border-border/70 p-4"><TransferPanel key={`${t.transferId}-${t.version}`} transfer={t} facilities={facilities} staff={[]} /></div>}
               </Panel>
             </li>
           );

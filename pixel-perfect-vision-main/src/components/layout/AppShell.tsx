@@ -12,6 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ROLE_LABEL } from "@/domain/types";
+import { can } from "@/domain/permissions";
 import { useMe } from "@/hooks/use-me";
 import { useTheme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
@@ -93,7 +94,8 @@ function Breadcrumbs() {
 }
 
 function Notifications() {
-  const { data } = useQuery(q.dashboard());
+  const me = useMe();
+  const { data } = useQuery({ ...q.dashboard(), enabled: can(me, "analytics.view") });
   const actions = data?.priorityActions ?? [];
   const critical = actions.filter((a) => a.severity === "critical").length;
   return (

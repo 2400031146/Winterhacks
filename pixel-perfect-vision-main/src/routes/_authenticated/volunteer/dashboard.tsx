@@ -5,6 +5,6 @@ import { q } from "@/services/api/queries";
 
 export const Route = createFileRoute("/_authenticated/volunteer/dashboard")({
   head: () => pageHead("My day", "Assigned pickups and deliveries for field volunteers."),
-  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.transfers()), c.ensureQueryData(q.facilities()), c.ensureQueryData(q.staff())]),
+  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.transfers()), c.ensureQueryData(q.facilities())]),
   component: () => <VolunteerWorkspace view="dashboard" />,
 });
