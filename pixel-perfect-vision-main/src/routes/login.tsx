@@ -75,6 +75,15 @@ function Login() {
           <Field label="Password" required><TextInput type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
           <Button type="submit" className="w-full" disabled={!!busy}>{busy && <Spinner />} Sign in</Button>
           <p className="text-center text-sm"><Link to="/forgot-password" className="text-muted-foreground hover:text-foreground hover:underline">Forgot your password?</Link></p>
+          <div className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-sm" aria-label="Public demo account">
+            <p className="font-medium">Winter Hacks demo account</p>
+            <p className="text-muted-foreground">Email: winterhacks.demo@havenmesh.app</p>
+            <p className="text-muted-foreground">Password: HavenMeshDemo!2026</p>
+            <p className="text-xs text-muted-foreground">Restricted field volunteer demo; no facility access.</p>
+            <Button type="button" variant="secondary" size="sm" onClick={() => { setEmail("winterhacks.demo@havenmesh.app"); setPassword("HavenMeshDemo!2026"); }}>
+              Fill demo credentials
+            </Button>
+          </div>
         </form>
       )}
       {!!error && <ErrorPanel error={error} className="mt-4" />}
