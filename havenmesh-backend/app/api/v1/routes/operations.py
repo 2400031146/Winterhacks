@@ -43,7 +43,13 @@ def create_transfer(body:dict=Body(...),user=Depends(actor)):
     if not items: raise invalid("Add at least one resource.")
     if len(items)>16: raise invalid("A transfer can contain at most 16 resource lots.")
     ts=stamp(); t={"transferId":new_id("TRF"),"organizationId":src["organizationId"],"sourceFacilityId":src["facilityId"],"destinationFacilityId":dst["facilityId"],"items":items,"status":"SUBMITTED" if body.get("submit") else "DRAFT","initiatedBy":user["userId"],"approvedBy":None,"dispatchedBy":None,"receivedBy":None,"assignedVolunteerId":None,"volunteerAccepted":False,"collectionDeadline":body.get("collectionDeadline",ts),"instructions":str(body.get("instructions","" )).strip(),"discrepancyNote":"","allocationId":None,"version":1,"createdAt":ts,"updatedAt":ts}
-    aud=audit(user,"transfer.created","Transfer",t["transferId"],t["organizationId"],dst["facilityId"],f"Transfer created from {src['name']} to {dst['name']}.",persist=False); store.transaction_puts([("Transfer",t,None,True),("AuditEvent",aud,None,True)]); return t
+    aud=audit(user,"transfer.created","Transfer",t["transferId"],t["organizationId"],dst["facilityId"],f"Transfer created from {src['name']} to {dst['name']}.",persist=False)
+    store.put("Transfer",t,create_only=True)
+    try:
+        store.put("AuditEvent",aud,create_only=True)
+    except Exception:
+        logger.exception("Transfer %s was created but its audit event could not be stored",t["transferId"])
+    return t
 
 def _reserve_transfer(user,t):
     grouped={}; req_quantities={}; entries=[]; lots={}; reqs={}

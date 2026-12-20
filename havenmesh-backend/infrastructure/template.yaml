@@ -186,7 +186,7 @@ Resources:
           COGNITO_CLIENT_ID: !Ref HavenMeshUserPoolClient
           COGNITO_REGION: !Ref AWS::Region
           DEV_AUTH_ENABLED: 'false'
-          APP_BUILD_REVISION: role-facility-save-v9
+          APP_BUILD_REVISION: transfer-create-write-v10
           CORS_ORIGINS: !Ref FrontendOrigin
       Policies:
         - DynamoDBCrudPolicy:
