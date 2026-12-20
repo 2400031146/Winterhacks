@@ -27,8 +27,12 @@ def create_transfer(body:dict=Body(...),user=Depends(actor)):
     require(user,"transfer.create"); src=get_facility(user,body.get("sourceFacilityId","")); dst=get("Facility",body.get("destinationFacilityId",""))
     if dst["organizationId"]!=src["organizationId"]: raise invalid("Destination must be a facility in the same organization.")
     if src["facilityId"]==dst["facilityId"]: raise invalid("Source and destination must differ.")
+    try: deadline=datetime.fromisoformat(str(body.get("collectionDeadline",stamp())).replace("Z","+00:00"))
+    except (AttributeError,TypeError,ValueError): raise invalid("Choose a valid collection deadline.")
+    if deadline<=datetime.now(timezone.utc): raise invalid("Collection deadline must be in the future.")
     items=[]
     seen_lots=set()
+    requirement_totals={}
     for it in body.get("items",[]):
         lot=get("InventoryLot",it.get("lotId",""),"Lot")
         if lot["facilityId"]!=src["facilityId"]: raise invalid("Every lot must belong to the source facility.")
@@ -36,13 +40,19 @@ def create_transfer(body:dict=Body(...),user=Depends(actor)):
         seen_lots.add(lot["lotId"])
         q=it.get("quantity")
         if not isinstance(q,int) or q<1: raise invalid("Transfer quantity must be a whole number of at least 1.")
+        if q>lot["availableQuantity"]: raise invalid(f"{lot['lotId']} has only {lot['availableQuantity']} {lot['unit']} available.")
         if it.get("requirementId"):
             req=get("Requirement",it["requirementId"])
             if req["facilityId"]!=dst["facilityId"] or req["resourceId"]!=lot["resourceId"]: raise invalid("Requirement must match the destination facility and resource.")
+            if req["status"] not in {"OPEN","PARTIALLY_FULFILLED"}: raise invalid("Choose an open requirement for the destination facility.")
+            requirement_totals[req["requirementId"]]=requirement_totals.get(req["requirementId"],0)+q
         items.append({"lotId":lot["lotId"],"resourceId":lot["resourceId"],"resourceName":lot["resourceName"],"unit":lot["unit"],"quantity":q,"receivedQuantity":None,"requirementId":it.get("requirementId"),"reservationId":None})
+    for requirement_id,quantity in requirement_totals.items():
+        req=get("Requirement",requirement_id)
+        if quantity>req["remainingQuantity"]-req["pledgedQuantity"]: raise invalid("Linked transfer quantities cannot exceed the requirement's unfilled quantity.")
     if not items: raise invalid("Add at least one resource.")
     if len(items)>16: raise invalid("A transfer can contain at most 16 resource lots.")
-    ts=stamp(); t={"transferId":new_id("TRF"),"organizationId":src["organizationId"],"sourceFacilityId":src["facilityId"],"destinationFacilityId":dst["facilityId"],"items":items,"status":"SUBMITTED" if body.get("submit") else "DRAFT","initiatedBy":user["userId"],"approvedBy":None,"dispatchedBy":None,"receivedBy":None,"assignedVolunteerId":None,"volunteerAccepted":False,"collectionDeadline":body.get("collectionDeadline",ts),"instructions":str(body.get("instructions","" )).strip(),"discrepancyNote":"","allocationId":None,"version":1,"createdAt":ts,"updatedAt":ts}
+    ts=stamp(); t={"transferId":new_id("TRF"),"organizationId":src["organizationId"],"sourceFacilityId":src["facilityId"],"destinationFacilityId":dst["facilityId"],"items":items,"status":"SUBMITTED" if body.get("submit") else "DRAFT","initiatedBy":user["userId"],"approvedBy":None,"dispatchedBy":None,"receivedBy":None,"assignedVolunteerId":None,"volunteerAccepted":False,"collectionDeadline":deadline.isoformat().replace("+00:00","Z"),"instructions":str(body.get("instructions","" )).strip(),"discrepancyNote":"","allocationId":None,"version":1,"createdAt":ts,"updatedAt":ts}
     aud=audit(user,"transfer.created","Transfer",t["transferId"],t["organizationId"],dst["facilityId"],f"Transfer created from {src['name']} to {dst['name']}.",persist=False)
     store.put("Transfer",t,create_only=True)
     try:
@@ -218,8 +228,12 @@ def list_incidents(user=Depends(actor)): return sorted(_facility_rows(user,"Inci
 def create_incident(body:dict=Body(...),user=Depends(actor)):
     require(user,"incident.create"); f=get_facility(user,body.get("facilityId","")); desc=str(body.get("description"," ")).strip()
     if len(desc)<10: raise invalid("Describe the problem in at least 10 characters.")
+    if body.get("category") not in {"WATER_OUTAGE","POWER_FAILURE","SANITATION","DAMAGED_EQUIPMENT","FIRE_SAFETY","FACILITY_MAINTENANCE","CLEANING","OTHER"}: raise invalid("Choose a valid incident category.")
     if body.get("severity") not in {"CRITICAL","HIGH","MEDIUM","LOW"}: raise invalid("Invalid incident severity.")
-    ts=stamp(); i={"incidentId":new_id("INC"),"organizationId":f["organizationId"],"facilityId":f["facilityId"],"category":body["category"],"severity":body["severity"],"description":desc,"reporterId":user["userId"],"assigneeId":None,"createdAt":ts,"dueAt":body["dueAt"],"status":"OPEN","resolutionNotes":"","resolvedAt":None,"escalated":False,"version":1,"updatedAt":ts}
+    try: due=datetime.fromisoformat(str(body.get("dueAt","")).replace("Z","+00:00"))
+    except (AttributeError,TypeError,ValueError): raise invalid("Choose a valid due date and time.")
+    if due<=datetime.now(timezone.utc): raise invalid("Incident due time must be in the future.")
+    ts=stamp(); i={"incidentId":new_id("INC"),"organizationId":f["organizationId"],"facilityId":f["facilityId"],"category":body["category"],"severity":body["severity"],"description":desc,"reporterId":user["userId"],"assigneeId":None,"createdAt":ts,"dueAt":due.isoformat().replace("+00:00","Z"),"status":"OPEN","resolutionNotes":"","resolvedAt":None,"escalated":False,"version":1,"updatedAt":ts}
     aud=audit(user,"incident.opened","Incident",i["incidentId"],i["organizationId"],i["facilityId"],f"{i['incidentId']} opened at {f['name']}.",persist=False)
     store.put("Incident",i,create_only=True)
     try:

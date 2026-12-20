@@ -68,8 +68,11 @@ function CreateTransfer({ onClose }: { onClose: () => void }) {
   const { data: facilities } = useSuspenseQuery(q.facilities());
   const { data: lots } = useSuspenseQuery(q.lots());
   const { data: reqs } = useSuspenseQuery(q.requirements());
-  const [source, setSource] = useState(facilities[0]?.facilityId ?? "");
-  const [dest, setDest] = useState(facilities[1]?.facilityId ?? "");
+  const initialSource = facilities[0]?.facilityId ?? "";
+  const initialSourceOrg = facilities.find((f) => f.facilityId === initialSource)?.organizationId;
+  const initialDest = facilities.find((f) => f.organizationId === initialSourceOrg && f.facilityId !== initialSource)?.facilityId ?? "";
+  const [source, setSource] = useState(initialSource);
+  const [dest, setDest] = useState(initialDest);
   const [items, setItems] = useState<{ lotId: string; quantity: string; requirementId: string }[]>([{ lotId: "", quantity: "", requirementId: "" }]);
   const [deadline, setDeadline] = useState(toLocalInput(new Date(Date.now() + 24 * 3_600_000).toISOString()));
   const [instructions, setInstructions] = useState("");
@@ -81,8 +84,12 @@ function CreateTransfer({ onClose }: { onClose: () => void }) {
     items: items.map((i) => ({ lotId: i.lotId, quantity: Number(i.quantity), requirementId: i.requirementId || null })),
   }), { success: (t) => `${t.transferId} ${t.status === "DRAFT" ? "saved as draft" : "submitted for approval"}.`, silentError: true, onDone: onClose });
   const go = (submit: boolean) => {
+    if (!source || !dest) return setProblem("Choose two facilities in the same organization before creating a transfer.");
     if (source === dest) return setProblem("Source and destination must be different facilities.");
+    if (!sourceLots.length) return setProblem("Register available stock at the source facility before creating a transfer.");
     if (items.some((i) => !i.lotId || !Number.isInteger(Number(i.quantity)) || Number(i.quantity) < 1)) return setProblem("Choose a lot and a whole-number quantity for every line.");
+    if (items.some((i) => Number(i.quantity) > (sourceLots.find((l) => l.lotId === i.lotId)?.availableQuantity ?? 0))) return setProblem("A quantity is higher than the available stock. Reduce it and try again.");
+    if (!deadline || Number.isNaN(new Date(deadline).getTime())) return setProblem("Choose a valid collection deadline.");
     if (new Set(items.map((i) => i.lotId)).size !== items.length) return setProblem("Each lot can appear only once.");
     setProblem("");
     create.mutate(submit);
@@ -91,9 +98,11 @@ function CreateTransfer({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader><DialogTitle>New transfer</DialogTitle><DialogDescription>Stock is reserved only after a coordinator approves the transfer.</DialogDescription></DialogHeader>
+        {facilities.filter((f) => f.organizationId === srcOrg && f.facilityId !== source).length === 0 && <p role="status" className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm text-muted-foreground">A transfer needs two facilities in the same organization. Add or request access to another facility first.</p>}
+        {sourceLots.length === 0 && <p role="status" className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm text-muted-foreground">No available stock is registered at this source. Register stock before creating a transfer.</p>}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Source facility" required><Select value={source} onChange={(e) => { setSource(e.target.value); setItems([{ lotId: "", quantity: "", requirementId: "" }]); }}>{facilities.map((f) => <option key={f.facilityId} value={f.facilityId}>{f.name}</option>)}</Select></Field>
-          <Field label="Destination facility" required><Select value={dest} onChange={(e) => setDest(e.target.value)}>{facilities.filter((f) => f.organizationId === srcOrg).map((f) => <option key={f.facilityId} value={f.facilityId}>{f.name}</option>)}</Select></Field>
+          <Field label="Source facility" required><Select value={source} onChange={(e) => { const next = e.target.value; const nextOrg = facilities.find((f) => f.facilityId === next)?.organizationId; const allowed = facilities.filter((f) => f.organizationId === nextOrg && f.facilityId !== next); setSource(next); if (!allowed.some((f) => f.facilityId === dest)) setDest(allowed[0]?.facilityId ?? ""); setItems([{ lotId: "", quantity: "", requirementId: "" }]); }}>{facilities.map((f) => <option key={f.facilityId} value={f.facilityId}>{f.name}</option>)}</Select></Field>
+          <Field label="Destination facility" required><Select value={dest} onChange={(e) => { setDest(e.target.value); setItems((p) => p.map((item) => ({ ...item, requirementId: "" }))); }}>{facilities.filter((f) => f.organizationId === srcOrg && f.facilityId !== source).map((f) => <option key={f.facilityId} value={f.facilityId}>{f.name}</option>)}</Select></Field>
           <div className="space-y-2 sm:col-span-2">
             <p className="text-xs font-medium text-muted-foreground">Resources</p>
             {items.map((it, i) => {

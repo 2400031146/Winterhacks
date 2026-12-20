@@ -26,6 +26,7 @@ def create_lot(body:dict=Body(...),user=Depends(actor)):
     if not isinstance(q,int) or q<1: raise invalid("Quantity must be a whole number of at least 1.")
     if body.get("source")=="CORRECTION": require(user,"inventory.correct")
     if body.get("source","DONATION") not in {"DONATION","PURCHASE","CORRECTION"}: raise invalid("Transfer receipt lots are created only by the receipt workflow.")
+    if body.get("source")=="CORRECTION" and not str(body.get("sourceNote","")).strip(): raise invalid("Add a reason for this stock correction.")
     validate_lot_attributes(res["category"],body.get("attributes",{}))
     _,_,expiry_tracked,batch_tracked,_=CATS[res["category"]]
     if batch_tracked and not body.get("batchNumber"): raise invalid("Batch number is required for this resource.")
@@ -81,12 +82,14 @@ def create_requirement(body:dict=Body(...),user=Depends(actor)):
     qty=body.get("quantity")
     if not isinstance(qty,int) or qty<1: raise invalid("Quantity must be a whole number of at least 1.")
     try: needed=datetime.fromisoformat(body["neededBy"].replace("Z","+00:00"))
-    except Exception: raise invalid("neededBy must be an ISO-8601 timestamp.")
+    except (KeyError,AttributeError,TypeError,ValueError): raise invalid("Choose a valid needed-by date and time.")
     if needed<=datetime.now(timezone.utc): raise invalid("Needed-by time must be in the future.")
     if body.get("priority") not in {"CRITICAL","HIGH","MEDIUM","LOW"}: raise invalid("Invalid priority.")
     if body.get("minCondition","FAIR") not in {"NEW","GOOD","FAIR","POOR"}: raise invalid("Invalid minimum condition.")
     validate_requirement_attributes(res["category"],body.get("requiredAttributes",{}))
-    ts=stamp(); r={"requirementId":new_id("REQ"),"organizationId":f["organizationId"],"facilityId":f["facilityId"],"resourceId":res["resourceId"],"category":res["category"],"resourceName":res["name"],"unit":res["unit"],"requestedQuantity":qty,"remainingQuantity":qty,"pledgedQuantity":0,"priority":body["priority"],"requiredAttributes":{k:v for k,v in body.get("requiredAttributes",{}).items() if v},"minCondition":body.get("minCondition","FAIR"),"neededBy":body["neededBy"],"notes":str(body.get("notes","" )).strip(),"status":"OPEN","createdBy":user["userId"],"version":1,"createdAt":ts}
+    notes=str(body.get("notes","")).strip()
+    if len(notes)<5: raise invalid("Add a short justification of at least 5 characters.")
+    ts=stamp(); r={"requirementId":new_id("REQ"),"organizationId":f["organizationId"],"facilityId":f["facilityId"],"resourceId":res["resourceId"],"category":res["category"],"resourceName":res["name"],"unit":res["unit"],"requestedQuantity":qty,"remainingQuantity":qty,"pledgedQuantity":0,"priority":body["priority"],"requiredAttributes":{k:v for k,v in body.get("requiredAttributes",{}).items() if v},"minCondition":body.get("minCondition","FAIR"),"neededBy":body["neededBy"],"notes":notes,"status":"OPEN","createdBy":user["userId"],"version":1,"createdAt":ts}
     aud=audit(user,"requirement.created","Requirement",r["requirementId"],f["organizationId"],f["facilityId"],f"{f['name']} requested {qty} {res['unit']} of {res['name'].lower()}.",persist=False)
     store.put("Requirement",r,create_only=True)
     store.put("AuditEvent",aud,create_only=True)

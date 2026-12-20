@@ -20,7 +20,6 @@ export const Route = createFileRoute("/_authenticated/resources/new")({
 const SOURCES: { value: LotSource; label: string; hint: string }[] = [
   { value: "DONATION", label: "Donation", hint: "Items given to the organization" },
   { value: "PURCHASE", label: "Purchase / incoming stock", hint: "Bought or supplied stock" },
-  { value: "TRANSFER_RECEIPT", label: "Internal transfer receipt", hint: "Arrived from another site outside a tracked transfer" },
   { value: "CORRECTION", label: "Stock correction", hint: "Found stock; needs correction permission" },
 ];
 
@@ -61,7 +60,9 @@ function RegisterStock() {
     if (!facilityId) e["facility"] = "Choose where the stock is held";
     if (!resource) e["resource"] = "Choose a resource";
     if (!Number.isInteger(Number(quantity)) || Number(quantity) < 1) e["quantity"] = "Enter a whole number of at least 1";
+    if (source === "CORRECTION" && !sourceNote.trim()) e["sourceNote"] = "Add a reason for this stock correction";
     for (const a of category?.attributes ?? []) if (a.required && !attributes[a.key]?.trim()) e[a.key] = `${a.label} is required`;
+    if (category?.batchTracked && !batch.trim()) e["batch"] = "Batch number is required for this resource";
     if (category?.expiryTracked) {
       if (!expiry) e["expiry"] = "Expiry date is required for this category";
       else if (new Date(`${expiry}T23:59:59Z`).getTime() <= Date.now()) e["expiry"] = "Expired stock cannot be registered";
@@ -88,7 +89,7 @@ function RegisterStock() {
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <Field label="Held at" required error={errors["facility"]}><Select value={facilityId} onChange={(e) => setFacilityId(e.target.value)}>{facilities.map((f) => <option key={f.facilityId} value={f.facilityId}>{f.name}</option>)}</Select></Field>
-              <Field label="Source reference" hint="Donor group, order number or note. No personal details."><TextInput value={sourceNote} onChange={(e) => setSourceNote(e.target.value)} maxLength={120} /></Field>
+              <Field label={source === "CORRECTION" ? "Correction reason" : "Source reference"} required={source === "CORRECTION"} error={errors["sourceNote"]} hint={source === "CORRECTION" ? "Explain the stock correction." : "Donor group, order number or note. No personal details."}><TextInput value={sourceNote} onChange={(e) => setSourceNote(e.target.value)} maxLength={120} /></Field>
             </div>
           </Panel>
 
@@ -111,7 +112,7 @@ function RegisterStock() {
                 </Field>
               ))}
               {category?.expiryTracked && <Field label="Expiry date" required error={errors["expiry"]}><TextInput type="date" value={expiry} onChange={(e) => setExpiry(e.target.value)} /></Field>}
-              {category?.batchTracked && <Field label="Batch number"><TextInput value={batch} onChange={(e) => setBatch(e.target.value)} maxLength={40} className="font-mono" /></Field>}
+              {category?.batchTracked && <Field label="Batch number" required error={errors["batch"]}><TextInput value={batch} onChange={(e) => setBatch(e.target.value)} maxLength={40} className="font-mono" /></Field>}
               {asset && <>
                 <Field label="Inspection" required><Select value={inspection} onChange={(e) => setInspection(e.target.value as typeof inspection)}><option value="PASSED">Passed</option><option value="DUE">Due</option><option value="FAILED">Failed</option></Select></Field>
                 <Field label="Maintenance requirement" required><Select value={maintenance} onChange={(e) => setMaintenance(e.target.value as typeof maintenance)}><option value="SERVICEABLE">Serviceable</option><option value="NEEDS_REPAIR">Needs repair</option></Select></Field>

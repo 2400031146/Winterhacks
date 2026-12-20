@@ -39,7 +39,12 @@ def create_facility(body:dict=Body(...),user=Depends(actor)):
     if len(str(body.get("name","")).strip())<3: raise invalid("Facility name is too short.")
     beds=body.get("totalBeds")
     if not isinstance(beds,int) or beds<1: raise invalid("Total beds must be a whole number of at least 1.")
-    lat,lng=float(body["lat"]),float(body["lng"])
+    try:
+        lat,lng=float(body["lat"]),float(body["lng"])
+    except (KeyError,TypeError,ValueError):
+        raise invalid("Enter valid latitude and longitude coordinates.")
+    if not str(body.get("address"," ")).strip() or not str(body.get("city"," ")).strip(): raise invalid("Enter both an address and a city or area.")
+    if body.get("facilityType") not in {"NIGHT_SHELTER","FAMILY_SHELTER","WINTER_TEMPORARY","COMMUNITY_HALL"}: raise invalid("Choose a valid facility type.")
     if abs(lat)>90 or abs(lng)>180: raise invalid("Coordinates are out of range.")
     if body.get("managerId"):
         manager=get("User",body["managerId"],"Manager")
