@@ -93,7 +93,12 @@ class DynamoStore:
             seen_keys.add(record_key)
             data.update({"PK":self.pk(kind,str(ident)),"SK":"RECORD","GSI1PK":f"ORG#{org}","GSI1SK":f"{kind}#{stamp}#{ident}","GSI2PK":f"TYPE#{kind}","GSI2SK":f"{stamp}#{ident}"})
             if facility: data["GSI3PK"]=f"FACILITY#{facility}"; data["GSI3SK"]=f"{kind}#{stamp}#{ident}"
-            put={"TableName":self.table.name,"Item":{k:serializer.serialize(v) for k,v in data.items()}}
+            # Always encode the table's primary keys explicitly.  Keeping the
+            # serialized key separate prevents a nested application value from
+            # being interpreted as a DynamoDB map for PK or SK.
+            serialized={k:serializer.serialize(v) for k,v in data.items() if k not in {"PK","SK"}}
+            serialized["PK"]={"S":self.pk(kind,str(ident))}; serialized["SK"]={"S":"RECORD"}
+            put={"TableName":self.table.name,"Item":serialized}
             if create_only: put["ConditionExpression"]="attribute_not_exists(PK)"
             elif expected is not None: put["ConditionExpression"]="#v = :v"; put["ExpressionAttributeNames"]={"#v":"version"}; put["ExpressionAttributeValues"]={":v":serializer.serialize(expected)}
             actions.append({"Put":put})
@@ -103,7 +108,8 @@ class DynamoStore:
                 reasons=e.response.get("CancellationReasons",[])
                 codes={x.get("Code") for x in reasons}
                 details=[{"code":r.get("Code"),"message":r.get("Message")} for r in reasons]
-                logging.getLogger("havenmesh.dynamodb").error("transaction canceled; reasons=%s",details)
+                records=[{"kind":kind,"identifier":str(item.get(IDENTIFIERS.get(kind,"id"))),"pkType":list(action.get("Put",{}).get("Item",{}).get("PK",{}).keys())} for (kind,item,_,_),action in zip(entries,actions)]
+                logging.getLogger("havenmesh.dynamodb").error("transaction canceled; records=%s reasons=%s",records,details)
                 failed=[(entry,reason) for entry,reason in zip(entries,reasons) if reason.get("Code")=="ConditionalCheckFailed"]
                 if any(expected is not None for (_,_,expected,_),_ in failed):
                     raise conflict("STALE_VERSION","This record changed during the operation. Reload it and retry.")
