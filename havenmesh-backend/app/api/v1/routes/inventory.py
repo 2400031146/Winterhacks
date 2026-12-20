@@ -59,7 +59,10 @@ def update_lot(lot_id:str,body:dict=Body(...),user=Depends(actor)):
             if key=="condition" and body[key] not in {"NEW","GOOD","FAIR","POOR"}: raise invalid("Invalid item condition.")
             if key in {"inspectionStatus","maintenanceStatus"} and lot["trackingType"]!="REUSABLE_ASSET": raise invalid("Inspection and maintenance fields are only available for reusable assets.")
             lot[key]=body[key]; changes.append(key)
-    old=lot["version"]; lot.update(version=old+1,updatedAt=stamp()); aud=audit(user,"inventory.updated","InventoryLot",lot_id,lot["organizationId"],lot["facilityId"],"Inventory lot updated: "+", ".join(changes),{"version":lot["version"]},persist=False); hist=inventory_event(lot,user["userId"],"CORRECTED" if "correctedAvailable" in body else "UPDATED",available_before=available_before,available_after=lot["availableQuantity"],reserved_before=reserved_before,reserved_after=lot["reservedQuantity"],allocated_before=allocated_before,allocated_after=lot["allocatedQuantity"],quantity=lot["availableQuantity"]-available_before,related_id=lot_id,reason=str(body.get("correctionReason",""))); store.transaction_puts([("InventoryLot",lot,old,False),("InventoryHistory",hist,None,True),("AuditEvent",aud,None,True)]); return lot
+    old=lot["version"]; lot.update(version=old+1,updatedAt=stamp()); aud=audit(user,"inventory.updated","InventoryLot",lot_id,lot["organizationId"],lot["facilityId"],"Inventory lot updated: "+", ".join(changes),{"version":lot["version"]},persist=False); hist=inventory_event(lot,user["userId"],"CORRECTED" if "correctedAvailable" in body else "UPDATED",available_before=available_before,available_after=lot["availableQuantity"],reserved_before=reserved_before,reserved_after=lot["reservedQuantity"],allocated_before=allocated_before,allocated_after=lot["allocatedQuantity"],quantity=lot["availableQuantity"]-available_before,related_id=lot_id,reason=str(body.get("correctionReason",""))); store.transaction_puts([("InventoryLot",lot,old,False),("InventoryHistory",hist,None,True)])
+    try: store.put("AuditEvent",aud,create_only=True)
+    except Exception: logger.exception("Inventory lot %s was updated but its audit event could not be stored",lot_id)
+    return lot
 
 @router.get("/inventory/lots/{lot_id}/history")
 def lot_history(lot_id:str,user=Depends(actor)):

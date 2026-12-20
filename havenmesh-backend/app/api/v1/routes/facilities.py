@@ -65,7 +65,10 @@ def facility_status(facility_id:str,body:dict=Body(...),user=Depends(actor)):
     if status=="FULL" and available(f["capacity"])>0: raise invalid("A facility with available places cannot be marked full.")
     if status=="OPERATIONAL" and available(f["capacity"])==0: raise invalid("No places are available; the facility stays full until capacity frees up.")
     old=f["version"]; f.update(operationalStatus=status,acceptingPlacements=bool(body.get("acceptingPlacements",f["acceptingPlacements"])),version=old+1,updatedAt=stamp())
-    aud=audit(user,"facility.status_changed","Facility",facility_id,f["organizationId"],facility_id,f"{f['name']} is now {status.lower()}.",{"status":status},persist=False); store.transaction_puts([("Facility",f,old,False),("AuditEvent",aud,None,True)]); return f
+    aud=audit(user,"facility.status_changed","Facility",facility_id,f["organizationId"],facility_id,f"{f['name']} is now {status.lower()}.",{"status":status},persist=False); store.put("Facility",f,expected_version=old)
+    try: store.put("AuditEvent",aud,create_only=True)
+    except Exception: logger.exception("Facility %s status changed but its audit event could not be stored",facility_id)
+    return f
 
 @router.get("/facilities/{facility_id}/occupancy-events")
 def occupancy_events(facility_id:str,user=Depends(actor)):
@@ -78,7 +81,9 @@ def post_occupancy_event(facility_id:str,body:dict=Body(...),user=Depends(actor)
     def action():
         cur=get("Facility",facility_id); old=cur["version"]; next_cap=transition(cur["capacity"],kind,count); saved=_capacity_save(cur,next_cap,persist=False); ev=_event(user,saved,kind,count,body.get("caseRef"),persist=False)
         aud=audit(user,"capacity.event_recorded","OccupancyEvent",ev["eventId"],cur["organizationId"],facility_id,f"{kind.replace('_',' ').lower()} {count} places.",persist=False)
-        store.transaction_puts([("Facility",saved,old,False),("OccupancyEvent",ev,None,True),("AuditEvent",aud,None,True)])
+        store.transaction_puts([("Facility",saved,old,False),("OccupancyEvent",ev,None,True)])
+        try: store.put("AuditEvent",aud,create_only=True)
+        except Exception: logger.exception("Facility %s occupancy changed but its audit event could not be stored",facility_id)
         return saved
     return idempotent(user,idem_key,body,action)
 
@@ -95,7 +100,11 @@ def reserve_capacity(facility_id:str,body:dict=Body(...),user=Depends(actor),ide
         cur=get("Facility",facility_id); old=cur["version"]; cap=transition(cur["capacity"],"RESERVATION",body["count"]); saved=_capacity_save(cur,cap,persist=False); ts=stamp()
         r={"reservationId":new_id("RSV"),"kind":"CAPACITY","organizationId":f["organizationId"],"facilityId":facility_id,"sourceLotId":None,"requirementId":None,"caseRef":case,"quantity":body["count"],"status":"ACTIVE","expiresAt":body.get("expiresAt") or (datetime.now(timezone.utc)+timedelta(hours=12)).isoformat().replace("+00:00","Z"),"createdBy":user["userId"],"createdAt":ts,"version":1}
         ev=_event(user,saved,"RESERVATION",r["quantity"],case,persist=False); event_audit=audit(user,"capacity.event_recorded","OccupancyEvent",ev["eventId"],f["organizationId"],facility_id,f"reservation {r['quantity']} places.",persist=False); res_audit=audit(user,"capacity.reserved","Reservation",r["reservationId"],f["organizationId"],facility_id,f"{r['quantity']} places reserved.",persist=False)
-        store.transaction_puts([("Facility",saved,old,False),("Reservation",r,None,True),("OccupancyEvent",ev,None,True),("AuditEvent",event_audit,None,True),("AuditEvent",res_audit,None,True)]); return r
+        store.transaction_puts([("Facility",saved,old,False),("Reservation",r,None,True),("OccupancyEvent",ev,None,True)])
+        for aud,label in ((event_audit,"capacity event"),(res_audit,"reservation")):
+            try: store.put("AuditEvent",aud,create_only=True)
+            except Exception: logger.exception("Reservation %s was saved but its %s audit event could not be stored",r["reservationId"],label)
+        return r
     return idempotent(user,idem_key,body,action)
 
 @router.get("/reservations")
@@ -111,7 +120,10 @@ def resolve_reservation(reservation_id:str,action:str,user=Depends(actor)):
     if r["status"]!="ACTIVE": raise conflict("INVALID_STATE_TRANSITION",f"Reservation is already {r['status'].lower()}.")
     if action not in {"cancel","convert"}: raise invalid("Use cancel or convert.")
     typ="RESERVATION_CANCELLED" if action=="cancel" else "RESERVATION_CONVERTED"; old=f["version"]; saved=_capacity_save(f,transition(f["capacity"],typ,r["quantity"]),persist=False)
-    r_old=r.get("version",1); r["status"]="CANCELLED" if action=="cancel" else "CONSUMED"; r["version"]=r_old+1; ev=_event(user,saved,typ,r["quantity"],r.get("caseRef"),persist=False); aud=audit(user,"capacity.event_recorded","OccupancyEvent",ev["eventId"],f["organizationId"],f["facilityId"],f"{typ.lower()} {r['quantity']} places.",persist=False); store.transaction_puts([("Facility",saved,old,False),("Reservation",r,r_old,False),("OccupancyEvent",ev,None,True),("AuditEvent",aud,None,True)]); return r
+    r_old=r.get("version",1); r["status"]="CANCELLED" if action=="cancel" else "CONSUMED"; r["version"]=r_old+1; ev=_event(user,saved,typ,r["quantity"],r.get("caseRef"),persist=False); aud=audit(user,"capacity.event_recorded","OccupancyEvent",ev["eventId"],f["organizationId"],f["facilityId"],f"{typ.lower()} {r['quantity']} places.",persist=False); store.transaction_puts([("Facility",saved,old,False),("Reservation",r,r_old,False),("OccupancyEvent",ev,None,True)])
+    try: store.put("AuditEvent",aud,create_only=True)
+    except Exception: logger.exception("Reservation %s was resolved but its audit event could not be stored",reservation_id)
+    return r
 
 @router.post("/placements/recommendations")
 def placement_recommendation(body:dict=Body(...),user=Depends(actor)):

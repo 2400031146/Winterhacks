@@ -76,7 +76,7 @@ class DynamoStore:
         """Atomically write (kind, item, expected_version, create_only) tuples."""
         from boto3.dynamodb.types import TypeSerializer
         from botocore.exceptions import ClientError
-        serializer=TypeSerializer(); actions=[]
+        serializer=TypeSerializer(); actions=[]; seen_keys=set()
         if len(entries)>100: raise ValueError("DynamoDB transactions support at most 100 records")
         for kind,item,expected,create_only in entries:
             def dynamo(v):
@@ -86,6 +86,11 @@ class DynamoStore:
                 return v
             data=dynamo(dict(item)); org=data.get("organizationId") or "_platform"; facility=data.get("facilityId"); ident=data.get(IDENTIFIERS.get(kind,"id")); stamp=data.get("updatedAt") or data.get("createdAt") or now()
             if not ident: raise ValueError(f"Missing primary identifier for {kind}")
+            record_key=self.pk(kind,str(ident))
+            if record_key in seen_keys:
+                logging.getLogger("havenmesh.dynamodb").error("duplicate record in transaction: kind=%s identifier=%s",kind,ident)
+                raise conflict("DUPLICATE_TRANSACTION_ITEM","This operation attempted to update the same record more than once. Reload and retry.")
+            seen_keys.add(record_key)
             data.update({"PK":self.pk(kind,str(ident)),"SK":"RECORD","GSI1PK":f"ORG#{org}","GSI1SK":f"{kind}#{stamp}#{ident}","GSI2PK":f"TYPE#{kind}","GSI2SK":f"{stamp}#{ident}"})
             if facility: data["GSI3PK"]=f"FACILITY#{facility}"; data["GSI3SK"]=f"{kind}#{stamp}#{ident}"
             put={"TableName":self.table.name,"Item":{k:serializer.serialize(v) for k,v in data.items()}}
@@ -97,9 +102,13 @@ class DynamoStore:
             if e.response.get("Error",{}).get("Code")=="TransactionCanceledException":
                 reasons=e.response.get("CancellationReasons",[])
                 codes={x.get("Code") for x in reasons}
-                logging.getLogger("havenmesh.dynamodb").error("transaction canceled; reason codes=%s",sorted(str(x) for x in codes))
-                if "ConditionalCheckFailed" in codes and any(expected is not None for _,_,expected,_ in entries):
+                details=[{"code":r.get("Code"),"message":r.get("Message")} for r in reasons]
+                logging.getLogger("havenmesh.dynamodb").error("transaction canceled; reasons=%s",details)
+                failed=[(entry,reason) for entry,reason in zip(entries,reasons) if reason.get("Code")=="ConditionalCheckFailed"]
+                if any(expected is not None for (_,_,expected,_),_ in failed):
                     raise conflict("STALE_VERSION","This record changed during the operation. Reload it and retry.")
+                if failed:
+                    raise conflict("RECORD_ALREADY_EXISTS","A record created by this operation already exists. Reload and retry.")
                 if "TransactionConflict" in codes:
                     raise conflict("CONCURRENT_UPDATE","Another update is in progress. Reload and retry.")
             raise

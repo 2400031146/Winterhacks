@@ -1,4 +1,5 @@
 from datetime import datetime,timezone,timedelta
+import logging
 from fastapi import APIRouter, Depends, Body, Header
 from app.api.v1.deps import actor, require, stamp, new_id, audit, get, visible_facilities, idempotent
 from app.core.errors import invalid, conflict
@@ -7,7 +8,7 @@ from app.domain.capacity import available
 from app.domain.catalogue import CATALOGUE
 from app.domain.history import inventory_event
 
-router=APIRouter(); RANK={"POOR":0,"FAIR":1,"GOOD":2,"NEW":3}; PW={"CRITICAL":1,"HIGH":.75,"MEDIUM":.5,"LOW":.25}; WEIGHTS={"urgency":.35,"proximity":.25,"expiry":.15,"coverage":.25}; DAY=86400000
+router=APIRouter(); logger=logging.getLogger(__name__); RANK={"POOR":0,"FAIR":1,"GOOD":2,"NEW":3}; PW={"CRITICAL":1,"HIGH":.75,"MEDIUM":.5,"LOW":.25}; WEIGHTS={"urgency":.35,"proximity":.25,"expiry":.15,"coverage":.25}; DAY=86400000
 
 def _distance(a,b):
     x=math.radians(b["lat"]-a["lat"]); y=math.radians(b["lng"]-a["lng"]); q=math.sin(x/2)**2+math.cos(math.radians(a["lat"]))*math.cos(math.radians(b["lat"]))*math.sin(y/2)**2
@@ -109,7 +110,10 @@ def commit(body:dict=Body(...),user=Depends(actor),idem_key:str|None=Header(defa
         for m in clean:
             lot=lots[m["lotId"]]; req=reqs[m["requirementId"]]; rsv={"reservationId":new_id("RSV"),"kind":"INVENTORY","organizationId":plan["organizationId"],"facilityId":req["facilityId"],"sourceLotId":lot["lotId"],"requirementId":req["requirementId"],"caseRef":None,"quantity":m["quantity"],"status":"ACTIVE","expiresAt":(datetime.now(timezone.utc)+timedelta(hours=72)).isoformat().replace("+00:00","Z"),"createdBy":user["userId"],"createdAt":ts,"version":1}; entries.append(("Reservation",rsv,None,True))
             t={"transferId":new_id("TRF"),"organizationId":plan["organizationId"],"sourceFacilityId":lot["facilityId"],"destinationFacilityId":req["facilityId"],"items":[{"lotId":lot["lotId"],"resourceId":lot["resourceId"],"resourceName":lot["resourceName"],"unit":lot["unit"],"quantity":m["quantity"],"receivedQuantity":None,"requirementId":req["requirementId"],"reservationId":rsv["reservationId"]}],"status":"RESERVED","initiatedBy":user["userId"],"approvedBy":user["userId"],"dispatchedBy":None,"receivedBy":None,"assignedVolunteerId":None,"volunteerAccepted":False,"collectionDeadline":ts,"instructions":f"Created from allocation {allocation_id}.","discrepancyNote":"","allocationId":allocation_id,"version":1,"createdAt":ts,"updatedAt":ts}; entries.append(("Transfer",t,None,True)); transfer_ids.append(t["transferId"])
-        out={"allocationId":allocation_id,"organizationId":plan["organizationId"],"matches":clean,"transferIds":transfer_ids,"createdBy":user["userId"],"createdAt":ts}; entries.append(("Allocation",out,None,True)); aud=audit(user,"allocation.committed","Allocation",allocation_id,plan["organizationId"],summary=f"Allocation created with {len(clean)} matches.",persist=False); entries.append(("AuditEvent",aud,None,True)); store.transaction_puts(entries); return out
+        out={"allocationId":allocation_id,"organizationId":plan["organizationId"],"matches":clean,"transferIds":transfer_ids,"createdBy":user["userId"],"createdAt":ts}; entries.append(("Allocation",out,None,True)); aud=audit(user,"allocation.committed","Allocation",allocation_id,plan["organizationId"],summary=f"Allocation created with {len(clean)} matches.",persist=False); store.transaction_puts(entries)
+        try: store.put("AuditEvent",aud,create_only=True)
+        except Exception: logger.exception("Allocation %s was committed but its audit event could not be stored",allocation_id)
+        return out
     return idempotent(user,idem_key,{"planId":plan["planId"],"matches":matches},action)
 
 from app.core.errors import missing

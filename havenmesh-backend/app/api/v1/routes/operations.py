@@ -107,7 +107,10 @@ def update_transfer(transfer_id:str,body:dict=Body(...),user=Depends(actor),idem
         if target=="PICKED_UP": cur["dispatchedBy"]=user["userId"]
         if target in {"CANCELLED","FAILED"}: entries.extend(_release_transfer(cur,user["userId"]))
         old=cur["version"]; cur.update(status=target,version=old+1,updatedAt=stamp()); entries.append(("Transfer",cur,old,False))
-        aud=audit(user,f"transfer.{target.lower()}","Transfer",transfer_id,cur["organizationId"],cur["destinationFacilityId"],f"{transfer_id} is now {target.lower()}.",persist=False); entries.append(("AuditEvent",aud,None,True)); store.transaction_puts(entries); return cur
+        aud=audit(user,f"transfer.{target.lower()}","Transfer",transfer_id,cur["organizationId"],cur["destinationFacilityId"],f"{transfer_id} is now {target.lower()}.",persist=False); store.transaction_puts(entries)
+        try: store.put("AuditEvent",aud,create_only=True)
+        except Exception: logger.exception("Transfer %s changed state but its audit event could not be stored",transfer_id)
+        return cur
     return idempotent(user,idem_key,{"transferId":transfer_id,"status":target},action_fn)
 
 @router.patch("/transfers/{transfer_id}/assignment")
@@ -115,14 +118,20 @@ def assign_volunteer(transfer_id:str,body:dict=Body(...),user=Depends(actor)):
     require(user,"transfer.dispatch"); t=get("Transfer",transfer_id); get_facility(user,t["sourceFacilityId"]); v=get("User",body.get("userId",""),"User")
     if v["role"]!="FIELD_VOLUNTEER" or v.get("organizationId")!=t["organizationId"]: raise invalid("Choose a field volunteer from this organization.")
     if t["status"] in {"RECEIVED","PARTIALLY_RECEIVED","FAILED","CANCELLED"}: raise conflict("INVALID_STATE_TRANSITION","This transfer is already closed.")
-    old=t["version"]; t.update(assignedVolunteerId=v["userId"],volunteerAccepted=False,version=old+1,updatedAt=stamp()); aud=audit(user,"transfer.assigned","Transfer",transfer_id,t["organizationId"],t["destinationFacilityId"],f"{transfer_id} assigned to {v['name']}.",persist=False); store.transaction_puts([("Transfer",t,old,False),("AuditEvent",aud,None,True)]); return t
+    old=t["version"]; t.update(assignedVolunteerId=v["userId"],volunteerAccepted=False,version=old+1,updatedAt=stamp()); aud=audit(user,"transfer.assigned","Transfer",transfer_id,t["organizationId"],t["destinationFacilityId"],f"{transfer_id} assigned to {v['name']}.",persist=False); store.put("Transfer",t,expected_version=old)
+    try: store.put("AuditEvent",aud,create_only=True)
+    except Exception: logger.exception("Transfer %s was assigned but its audit event could not be stored",transfer_id)
+    return t
 
 @router.post("/transfers/{transfer_id}/accept")
 def accept_transfer(transfer_id:str,user=Depends(actor)):
     t=get("Transfer",transfer_id)
     if t.get("assignedVolunteerId")!=user["userId"]: raise forbidden("This task is not assigned to you.")
     if user["role"]!="FIELD_VOLUNTEER": raise forbidden()
-    old=t["version"]; t.update(volunteerAccepted=True,version=old+1,updatedAt=stamp()); aud=audit(user,"transfer.accepted","Transfer",transfer_id,t["organizationId"],t["destinationFacilityId"],f"{user['name']} accepted {transfer_id}.",persist=False); store.transaction_puts([("Transfer",t,old,False),("AuditEvent",aud,None,True)]); return t
+    old=t["version"]; t.update(volunteerAccepted=True,version=old+1,updatedAt=stamp()); aud=audit(user,"transfer.accepted","Transfer",transfer_id,t["organizationId"],t["destinationFacilityId"],f"{user['name']} accepted {transfer_id}.",persist=False); store.put("Transfer",t,expected_version=old)
+    try: store.put("AuditEvent",aud,create_only=True)
+    except Exception: logger.exception("Transfer %s was accepted but its audit event could not be stored",transfer_id)
+    return t
 
 @router.post("/transfers/{transfer_id}/receive")
 def receive_transfer(transfer_id:str,body:dict=Body(...),user=Depends(actor),idem_key:str|None=Header(default=None,alias="Idempotency-Key")):
@@ -157,7 +166,10 @@ def receive_transfer(transfer_id:str,body:dict=Body(...),user=Depends(actor),ide
             if req["remainingQuantity"]==0: req["status"]="FULFILLED"
             elif req["remainingQuantity"]<req["requestedQuantity"]: req["status"]="PARTIALLY_FULFILLED"
             req["version"]=old+1; entries.append(("Requirement",req,old,False))
-        old=cur["version"]; cur.update(status="PARTIALLY_RECEIVED" if partial else "RECEIVED",receivedBy=user["userId"],discrepancyNote=note,version=old+1,updatedAt=ts); entries.append(("Transfer",cur,old,False)); aud=audit(user,"transfer.received","Transfer",transfer_id,cur["organizationId"],dest["facilityId"],f"{transfer_id} received at {dest['name']}.",persist=False); entries.append(("AuditEvent",aud,None,True)); store.transaction_puts(entries); return cur
+        old=cur["version"]; cur.update(status="PARTIALLY_RECEIVED" if partial else "RECEIVED",receivedBy=user["userId"],discrepancyNote=note,version=old+1,updatedAt=ts); entries.append(("Transfer",cur,old,False)); aud=audit(user,"transfer.received","Transfer",transfer_id,cur["organizationId"],dest["facilityId"],f"{transfer_id} received at {dest['name']}.",persist=False); store.transaction_puts(entries)
+        try: store.put("AuditEvent",aud,create_only=True)
+        except Exception: logger.exception("Transfer %s was received but its audit event could not be stored",transfer_id)
+        return cur
     return idempotent(user,idem_key,{"transferId":transfer_id,"received":body.get("received"),"note":body.get("note")},action)
 
 def utility_states(user):
