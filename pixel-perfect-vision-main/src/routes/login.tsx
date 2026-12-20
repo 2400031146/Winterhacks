@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { AuthFrame } from "@/components/auth/AuthFrame";
 import { ErrorPanel, Field, Spinner, TextInput } from "@/components/common/ui";
@@ -36,6 +36,7 @@ function Login() {
   const qc = useQueryClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -72,7 +73,14 @@ function Login() {
       ) : (
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void enter("form", () => signIn(email, password)); }}>
           <Field label="Email" required><TextInput type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
-          <Field label="Password" required><TextInput type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
+          <Field label="Password" required>
+            <div className="relative">
+              <TextInput type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required className="pr-11" />
+              <button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground">
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+          </Field>
           <Button type="submit" className="w-full" disabled={!!busy}>{busy && <Spinner />} Sign in</Button>
           <p className="text-center text-sm"><Link to="/forgot-password" className="text-muted-foreground hover:text-foreground hover:underline">Forgot your password?</Link></p>
           <div className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-sm" aria-label="Public demo account">
