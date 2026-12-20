@@ -300,7 +300,10 @@ def create_handoff(body:dict=Body(...),user=Depends(actor)):
 def acknowledge_handoff(handoff_id:str,user=Depends(actor)):
     require(user,"handoff.write"); h=get("Handoff",handoff_id); get_facility(user,h["facilityId"])
     if h["status"]=="ACKNOWLEDGED": raise conflict("INVALID_STATE_TRANSITION","This handoff was already acknowledged.")
-    if h["createdBy"]==user["userId"]: raise forbidden("Incoming staff must acknowledge a handoff — not the person who wrote it.")
+    # A network coordinator can review and acknowledge a handoff they created
+    # when coordinating a small site or acting as the incoming supervisor.
+    # Other roles must keep the independent incoming-staff acknowledgment.
+    if h["createdBy"]==user["userId"] and user["role"]!="NETWORK_COORDINATOR": raise forbidden("Incoming staff must acknowledge a handoff — not the person who wrote it.")
     old=h.get("version",1); h.update(status="ACKNOWLEDGED",reviewedBy=user["userId"],acknowledgedAt=stamp(),version=old+1); aud=audit(user,"handoff.acknowledged","Handoff",handoff_id,h["organizationId"],h["facilityId"],f"{h['shiftLabel']} handoff acknowledged.",persist=False)
     store.put("Handoff",h,expected_version=old)
     try:

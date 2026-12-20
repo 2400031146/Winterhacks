@@ -50,7 +50,7 @@ function Handoffs() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground">
           {h.status === "ACKNOWLEDGED" ? <span className="inline-flex items-center gap-1.5 text-ok"><CheckCircle2 className="size-3.5" /> Reviewed and acknowledged by {who(h.reviewedBy)} · <Mono>{fmtDateTime(h.acknowledgedAt)}</Mono></span>
-            : h.createdBy === me.userId ? <span>Incoming staff must acknowledge this handoff — you wrote it, so you cannot.</span>
+            : h.createdBy === me.userId && me.role !== "NETWORK_COORDINATOR" ? <span>Incoming staff must acknowledge this handoff — you wrote it, so you cannot.</span>
             : canWrite ? <><span>Read every section before acknowledging.</span><Button size="sm" disabled={ack.isPending} onClick={() => ack.mutate(h.handoffId)}>{ack.isPending && <Spinner />} I have read this — acknowledge</Button></>
             : <span>Awaiting acknowledgment by incoming staff.</span>}
         </div>
