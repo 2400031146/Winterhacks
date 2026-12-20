@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Body
-from app.api.v1.deps import actor, require, stamp, get
+from app.api.v1.deps import actor, require, stamp, get, audit
 from app.core.errors import invalid, forbidden
 from app.core.security import issue_dev_session
 from app.database.dynamodb import store
@@ -45,5 +45,9 @@ def update_staff(user_id:str,body:dict=Body(...),user=Depends(actor)):
     if not set(body.get("facilityIds",[])).issubset(facs): raise invalid("Staff assignments must belong to their organization.")
     old=target.get("version",1); target.update(role=body["role"],facilityIds=body["facilityIds"],updatedAt=stamp(),version=old+1)
     aud=audit(user,"user.access_changed","User",target["userId"],target.get("organizationId"),summary=f"{target['name']} set to {target['role'].lower()} with {len(target['facilityIds'])} facilities.",persist=False)
-    store.transaction_puts([("User",target,old,False),("AuditEvent",aud,None,True)]); return target
+    # Update access with the version guard first; keep audit persistence separate
+    # so a canceled multi-item transaction cannot block role changes.
+    store.put("User",target,expected_version=old)
+    store.put("AuditEvent",aud,create_only=True)
+    return target
 

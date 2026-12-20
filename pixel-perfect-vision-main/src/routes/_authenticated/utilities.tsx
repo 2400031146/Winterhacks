@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { useState } from "react";
@@ -15,7 +15,7 @@ import { q } from "@/services/api/queries";
 
 export const Route = createFileRoute("/_authenticated/utilities")({
   head: () => pageHead("Utilities", "Manually reported status of water, power, sanitation and safety systems at each facility."),
-  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.utilities()), c.ensureQueryData(q.facilities()), c.ensureQueryData(q.incidents()), c.ensureQueryData(q.staff())]),
+  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.utilities()), c.ensureQueryData(q.facilities()), c.ensureQueryData(q.incidents())]),
   component: Utilities,
 });
 
@@ -29,7 +29,8 @@ function Utilities() {
   const { data: states } = useSuspenseQuery(q.utilities());
   const { data: facilities } = useSuspenseQuery(q.facilities());
   const { data: incidents } = useSuspenseQuery(q.incidents());
-  const { data: staff } = useSuspenseQuery(q.staff());
+  const canViewStaff = useCan("staff.view");
+  const staff = useQuery({ ...q.staff(), enabled: canViewStaff }).data ?? [];
   const canReport = useCan("utility.report");
   const [dialog, setDialog] = useState<{ facilityId: string; utilityType: UtilityType } | null>(null);
   const get = (f: string, u: UtilityType) => states.find((s) => s.facilityId === f && s.utilityType === u);

@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ArrowUpCircle, Plus } from "lucide-react";
 import { useState } from "react";
@@ -22,7 +22,7 @@ export const Route = createFileRoute("/_authenticated/incidents")({
     ...(typeof s["facility"] === "string" && s["facility"] ? { facility: s["facility"] } : {}),
   }),
   head: () => pageHead("Incidents and maintenance", "Operational incidents from report to verified closure."),
-  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.incidents()), c.ensureQueryData(q.facilities()), c.ensureQueryData(q.staff())]),
+  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.incidents()), c.ensureQueryData(q.facilities())]),
   component: Incidents,
 });
 
@@ -30,7 +30,8 @@ function Incidents() {
   const me = useMe();
   const { data: incidents } = useSuspenseQuery(q.incidents());
   const { data: facilities } = useSuspenseQuery(q.facilities());
-  const { data: staff } = useSuspenseQuery(q.staff());
+  const canViewStaff = useCan("staff.view");
+  const staff = useQuery({ ...q.staff(), enabled: canViewStaff }).data ?? [];
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const canCreate = useCan("incident.create");

@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from decimal import Decimal
+import logging
 import boto3
 from boto3.dynamodb.conditions import Key, Attr
 from botocore.exceptions import ClientError
@@ -41,7 +42,7 @@ class DynamoStore:
         if facility: data["GSI3PK"]=f"FACILITY#{facility}"; data["GSI3SK"]=f"{kind}#{stamp}#{ident}"
         kwargs={"Item":data}
         if create_only: kwargs["ConditionExpression"]="attribute_not_exists(PK)"
-        elif expected_version is not None: kwargs["ConditionExpression"]="version = :v"; kwargs["ExpressionAttributeValues"]={":v":expected_version}
+        elif expected_version is not None: kwargs["ConditionExpression"]="#v = :v"; kwargs["ExpressionAttributeNames"]={"#v":"version"}; kwargs["ExpressionAttributeValues"]={":v":expected_version}
         try: self.table.put_item(**kwargs)
         except ClientError as e:
             if e.response.get("Error",{}).get("Code")=="ConditionalCheckFailedException": raise conflict("STALE_VERSION","This record changed. Reload and try again.")
@@ -51,17 +52,17 @@ class DynamoStore:
         if facility_ids and kind!="Transfer":
             rows=[]
             for facility in facility_ids:
-                resp=self.table.query(IndexName="GSI3",KeyConditionExpression=Key("GSI3PK").eq(f"FACILITY#{facility}"),FilterExpression=Attr("GSI3SK").begins_with(f"{kind}#"))
+                resp=self.table.query(IndexName="GSI3",KeyConditionExpression=Key("GSI3PK").eq(f"FACILITY#{facility}") & Key("GSI3SK").begins_with(f"{kind}#"))
                 rows.extend(self.clean(x) for x in resp.get("Items",[]))
                 while resp.get("LastEvaluatedKey"):
-                    resp=self.table.query(IndexName="GSI3",KeyConditionExpression=Key("GSI3PK").eq(f"FACILITY#{facility}"),FilterExpression=Attr("GSI3SK").begins_with(f"{kind}#"),ExclusiveStartKey=resp["LastEvaluatedKey"])
+                    resp=self.table.query(IndexName="GSI3",KeyConditionExpression=Key("GSI3PK").eq(f"FACILITY#{facility}") & Key("GSI3SK").begins_with(f"{kind}#"),ExclusiveStartKey=resp["LastEvaluatedKey"])
                     rows.extend(self.clean(x) for x in resp.get("Items",[]))
             return rows
-        if org_id: resp=self.table.query(IndexName="GSI1",KeyConditionExpression=Key("GSI1PK").eq(f"ORG#{org_id}"),FilterExpression=Attr("GSI1SK").begins_with(f"{kind}#"))
+        if org_id: resp=self.table.query(IndexName="GSI1",KeyConditionExpression=Key("GSI1PK").eq(f"ORG#{org_id}") & Key("GSI1SK").begins_with(f"{kind}#"))
         else: resp=self.table.query(IndexName="GSI2",KeyConditionExpression=Key("GSI2PK").eq(f"TYPE#{kind}"))
         rows=[self.clean(x) for x in resp.get("Items",[])]
         while resp.get("LastEvaluatedKey"):
-            if org_id: resp=self.table.query(IndexName="GSI1",KeyConditionExpression=Key("GSI1PK").eq(f"ORG#{org_id}"),FilterExpression=Attr("GSI1SK").begins_with(f"{kind}#"),ExclusiveStartKey=resp["LastEvaluatedKey"])
+            if org_id: resp=self.table.query(IndexName="GSI1",KeyConditionExpression=Key("GSI1PK").eq(f"ORG#{org_id}") & Key("GSI1SK").begins_with(f"{kind}#"),ExclusiveStartKey=resp["LastEvaluatedKey"])
             else: resp=self.table.query(IndexName="GSI2",KeyConditionExpression=Key("GSI2PK").eq(f"TYPE#{kind}"),ExclusiveStartKey=resp["LastEvaluatedKey"])
             rows.extend(self.clean(x) for x in resp.get("Items",[]))
         if facility_ids is not None: rows=[x for x in rows if x.get("facilityId") in facility_ids or (kind=="Transfer" and (x.get("sourceFacilityId") in facility_ids or x.get("destinationFacilityId") in facility_ids))]
@@ -89,11 +90,18 @@ class DynamoStore:
             if facility: data["GSI3PK"]=f"FACILITY#{facility}"; data["GSI3SK"]=f"{kind}#{stamp}#{ident}"
             put={"TableName":self.table.name,"Item":{k:serializer.serialize(v) for k,v in data.items()}}
             if create_only: put["ConditionExpression"]="attribute_not_exists(PK)"
-            elif expected is not None: put["ConditionExpression"]="version = :v"; put["ExpressionAttributeValues"]={":v":serializer.serialize(expected)}
+            elif expected is not None: put["ConditionExpression"]="#v = :v"; put["ExpressionAttributeNames"]={"#v":"version"}; put["ExpressionAttributeValues"]={":v":serializer.serialize(expected)}
             actions.append({"Put":put})
         try: self.resource.meta.client.transact_write_items(TransactItems=actions)
         except ClientError as e:
-            if e.response.get("Error",{}).get("Code")=="TransactionCanceledException": raise conflict("STALE_VERSION","A record changed during this operation; reload and retry.")
+            if e.response.get("Error",{}).get("Code")=="TransactionCanceledException":
+                reasons=e.response.get("CancellationReasons",[])
+                codes={x.get("Code") for x in reasons}
+                logging.getLogger("havenmesh.dynamodb").error("transaction canceled; reason codes=%s",sorted(str(x) for x in codes))
+                if "ConditionalCheckFailed" in codes and any(expected is not None for _,_,expected,_ in entries):
+                    raise conflict("STALE_VERSION","This record changed during the operation. Reload it and retry.")
+                if "TransactionConflict" in codes:
+                    raise conflict("CONCURRENT_UPDATE","Another update is in progress. Reload and retry.")
             raise
 
 store=DynamoStore()

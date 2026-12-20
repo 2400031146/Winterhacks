@@ -1,6 +1,7 @@
 import math
 from datetime import datetime,timezone,timedelta
 from fastapi import APIRouter, Depends, Body, Header
+import logging
 from app.api.v1.deps import actor, require, stamp, new_id, audit, get, get_facility, visible_facilities, idempotent
 from app.core.errors import invalid, conflict, forbidden
 from app.database.dynamodb import store
@@ -8,6 +9,7 @@ from app.domain.capacity import available, transition
 from app.domain.permissions import can_org
 
 router=APIRouter()
+logger=logging.getLogger(__name__)
 
 def _capacity_save(f, cap, persist=True):
     old=f.get("version",1); f.update(capacity=cap,version=old+1,updatedAt=stamp(),lastReportedAt=stamp())
@@ -46,7 +48,12 @@ def create_facility(body:dict=Body(...),user=Depends(actor)):
     event=_event(user,f,"ADJUST_TOTAL",beds,persist=False)
     capacity_audit=audit(user,"capacity.event_recorded","OccupancyEvent",event["eventId"],org_id,f["facilityId"],f"adjust total {beds} places.",persist=False)
     created_audit=audit(user,"facility.created","Facility",f["facilityId"],org_id,f["facilityId"],f"{f['name']} registered with {beds} beds.",{"status":"OPERATIONAL"},persist=False)
-    store.transaction_puts([("Facility",f,None,True),("OccupancyEvent",event,None,True),("AuditEvent",capacity_audit,None,True),("AuditEvent",created_audit,None,True)])
+    store.put("Facility",f,create_only=True)
+    for kind,row,label in (("OccupancyEvent",event,"initial capacity event"),("AuditEvent",capacity_audit,"capacity audit event"),("AuditEvent",created_audit,"facility audit event")):
+        try:
+            store.put(kind,row,create_only=True)
+        except Exception:
+            logger.exception("Facility %s was created but its %s could not be stored",f["facilityId"],label)
     return f
 
 @router.patch("/facilities/{facility_id}/status")

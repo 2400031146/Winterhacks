@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Plus } from "lucide-react";
 import { useState } from "react";
@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_authenticated/facilities/$facilityId")({
   validateSearch: (s: Record<string, unknown>): { tab?: string } => (typeof s["tab"] === "string" ? { tab: s["tab"] } : {}),
   head: ({ params }) => pageHead(`Facility ${params.facilityId}`, "Facility workspace: capacity, resources, utilities, incidents, staff and activity."),
   loader: ({ context: { queryClient: c }, params }) =>
-    Promise.all([c.ensureQueryData(q.facility(params.facilityId)), c.ensureQueryData(q.occupancy(params.facilityId)), c.ensureQueryData(q.lots()), c.ensureQueryData(q.utilities()), c.ensureQueryData(q.incidents()), c.ensureQueryData(q.staff()), c.ensureQueryData(q.shifts()), c.ensureQueryData(q.audit()), c.ensureQueryData(q.reservations()), c.ensureQueryData(q.requirements())]),
+    Promise.all([c.ensureQueryData(q.facility(params.facilityId)), c.ensureQueryData(q.occupancy(params.facilityId)), c.ensureQueryData(q.lots()), c.ensureQueryData(q.utilities()), c.ensureQueryData(q.incidents()), c.ensureQueryData(q.shifts()), c.ensureQueryData(q.reservations()), c.ensureQueryData(q.requirements())]),
   component: FacilityWorkspace,
 });
 
@@ -31,16 +31,19 @@ function FacilityWorkspace() {
   const { facilityId } = Route.useParams();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  const tab: Tab = TABS.some(([k]) => k === search.tab) ? (search.tab as Tab) : "overview";
+  const canViewStaff = useCan("staff.view");
+  const canViewAudit = useCan("audit.view");
+  const visibleTabs = TABS.filter(([key]) => (key !== "staff" || canViewStaff) && (key !== "activity" || canViewAudit));
+  const tab: Tab = visibleTabs.some(([k]) => k === search.tab) ? (search.tab as Tab) : "overview";
   const { data: f } = useSuspenseQuery(q.facility(facilityId));
   const { data: events } = useSuspenseQuery(q.occupancy(facilityId));
   const lots = useSuspenseQuery(q.lots()).data.filter((l) => l.facilityId === facilityId);
   const utilities = useSuspenseQuery(q.utilities()).data.filter((u) => u.facilityId === facilityId);
   const allIncidents = useSuspenseQuery(q.incidents()).data;
   const incidents = allIncidents.filter((i) => i.facilityId === facilityId);
-  const staff = useSuspenseQuery(q.staff()).data;
+  const staff = useQuery({ ...q.staff(), enabled: canViewStaff }).data ?? [];
   const shifts = useSuspenseQuery(q.shifts()).data.filter((s) => s.facilityId === facilityId);
-  const audit = useSuspenseQuery(q.audit()).data.filter((a) => a.facilityId === facilityId);
+  const audit = (useQuery({ ...q.audit(), enabled: canViewAudit }).data ?? []).filter((a) => a.facilityId === facilityId);
   const reservations = useSuspenseQuery(q.reservations()).data.filter((r) => r.facilityId === facilityId && r.kind === "CAPACITY");
   const requirements = useSuspenseQuery(q.requirements()).data.filter((r) => r.facilityId === facilityId && (r.status === "OPEN" || r.status === "PARTIALLY_FULFILLED"));
   const canReport = useCan("utility.report");
@@ -86,7 +89,7 @@ function FacilityWorkspace() {
 
       <div className="mb-5 overflow-x-auto border-b border-border" role="tablist" aria-label="Facility sections">
         <div className="flex min-w-max gap-1">
-          {TABS.map(([key, label]) => (
+          {visibleTabs.map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => void navigate({ to: ".", search: { tab: key }, replace: true })}
               className={cn("-mb-px border-b-2 px-3 py-2 text-sm transition-colors", tab === key ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
               {label}{key === "incidents" && open.length > 0 && <span className="ml-1.5 rounded-full bg-danger/20 px-1.5 text-[0.65rem] text-danger">{open.length}</span>}

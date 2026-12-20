@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -18,14 +18,15 @@ import { q } from "@/services/api/queries";
 export const Route = createFileRoute("/_authenticated/transfers")({
   validateSearch: (s: Record<string, unknown>): { show?: string } => (typeof s["show"] === "string" ? { show: s["show"] } : {}),
   head: () => pageHead("Transfers", "Inter-facility transfers from draft to confirmed receipt."),
-  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.transfers()), c.ensureQueryData(q.facilities()), c.ensureQueryData(q.staff()), c.ensureQueryData(q.lots()), c.ensureQueryData(q.requirements())]),
+  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.transfers()), c.ensureQueryData(q.facilities()), c.ensureQueryData(q.lots()), c.ensureQueryData(q.requirements())]),
   component: Transfers,
 });
 
 function Transfers() {
   const { data: transfers } = useSuspenseQuery(q.transfers());
   const { data: facilities } = useSuspenseQuery(q.facilities());
-  const { data: staff } = useSuspenseQuery(q.staff());
+  const canViewStaff = useCan("staff.view");
+  const staff = useQuery({ ...q.staff(), enabled: canViewStaff }).data ?? [];
   const { show = "active" } = Route.useSearch();
   const navigate = Route.useNavigate();
   const canCreate = useCan("transfer.create");

@@ -41,11 +41,19 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
+    label: "Maintenance",
+    items: [
+      { to: "/incidents", label: "Incidents and maintenance", icon: Wrench, roles: [MS] },
+      { to: "/utilities", label: "Utilities", icon: Droplets, roles: [MS] },
+      { to: "/handoffs", label: "Shift handoffs", icon: ClipboardCheck, roles: [MS] },
+    ],
+  },
+  {
     label: "Operations",
     items: [
-      { to: "/utilities", label: "Utilities", icon: Droplets, roles: [NC, FM, MS] },
-      { to: "/incidents", label: "Incidents and maintenance", icon: Wrench, roles: [NC, FM, IC, MS, FV] },
-      { to: "/handoffs", label: "Shift handoffs", icon: ClipboardCheck, roles: [NC, FM, IC, MS] },
+      { to: "/utilities", label: "Utilities", icon: Droplets, roles: [NC, FM] },
+      { to: "/incidents", label: "Incidents and maintenance", icon: Wrench, roles: [NC, FM, IC, FV] },
+      { to: "/handoffs", label: "Shift handoffs", icon: ClipboardCheck, roles: [NC, FM, IC] },
       { to: "/staff", label: "Staff and shifts", icon: Users, roles: [PA, NC, FM] },
     ],
   },

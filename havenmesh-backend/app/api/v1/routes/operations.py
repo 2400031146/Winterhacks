@@ -1,4 +1,5 @@
 from datetime import datetime,timezone
+import logging
 from fastapi import APIRouter, Depends, Body, Header
 from app.api.v1.deps import actor, require, stamp, new_id, audit, get, get_facility, visible_facilities, idempotent
 from app.core.errors import invalid, conflict, forbidden
@@ -8,6 +9,7 @@ from app.domain.workflows import TRANSFER, INCIDENT, transition
 from app.domain.history import inventory_event
 
 router=APIRouter()
+logger=logging.getLogger(__name__)
 UTILITIES=["DRINKING_WATER","ELECTRICITY","TOILETS","BATHING","KITCHEN","LIGHTING","FIRE_SAFETY","THERMAL_COMFORT","CONNECTIVITY"]
 
 def _facility_rows(user,kind):
@@ -175,7 +177,14 @@ def report_utility(facility_id:str,body:dict=Body(...),user=Depends(actor)):
     if body.get("incidentId"):
         i=get("Incident",body["incidentId"])
         if i["facilityId"]!=facility_id: raise invalid("The linked incident does not belong to this facility.")
-    r={"reportId":new_id("UTL"),"facilityId":facility_id,"organizationId":f["organizationId"],"utilityType":body["utilityType"],"status":body["status"],"verifiedAt":stamp(),"reportedBy":user["userId"],"notes":str(body.get("notes","" )).strip(),"incidentId":body.get("incidentId")}; aud=audit(user,"utility.reported","Facility",facility_id,f["organizationId"],facility_id,f"{r['utilityType'].lower()} reported {r['status'].lower()}.",persist=False); store.transaction_puts([("UtilityReport",r,None,True),("AuditEvent",aud,None,True)]); return next(x for x in utility_states(user) if x["facilityId"]==facility_id and x["utilityType"]==r["utilityType"])
+    r={"reportId":new_id("UTL"),"facilityId":facility_id,"organizationId":f["organizationId"],"utilityType":body["utilityType"],"status":body["status"],"verifiedAt":stamp(),"reportedBy":user["userId"],"notes":str(body.get("notes","" )).strip(),"incidentId":body.get("incidentId")}
+    aud=audit(user,"utility.reported","Facility",facility_id,f["organizationId"],facility_id,f"{r['utilityType'].lower()} reported {r['status'].lower()}.",persist=False)
+    store.put("UtilityReport",r,create_only=True)
+    try:
+        store.put("AuditEvent",aud,create_only=True)
+    except Exception:
+        logger.exception("Utility report %s was saved but its audit event could not be stored",r["reportId"])
+    return next(x for x in utility_states(user) if x["facilityId"]==facility_id and x["utilityType"]==r["utilityType"])
 
 @router.get("/incidents")
 def list_incidents(user=Depends(actor)): return sorted(_facility_rows(user,"Incident"),key=lambda x:x["createdAt"],reverse=True)
@@ -186,7 +195,13 @@ def create_incident(body:dict=Body(...),user=Depends(actor)):
     if len(desc)<10: raise invalid("Describe the problem in at least 10 characters.")
     if body.get("severity") not in {"CRITICAL","HIGH","MEDIUM","LOW"}: raise invalid("Invalid incident severity.")
     ts=stamp(); i={"incidentId":new_id("INC"),"organizationId":f["organizationId"],"facilityId":f["facilityId"],"category":body["category"],"severity":body["severity"],"description":desc,"reporterId":user["userId"],"assigneeId":None,"createdAt":ts,"dueAt":body["dueAt"],"status":"OPEN","resolutionNotes":"","resolvedAt":None,"escalated":False,"version":1,"updatedAt":ts}
-    aud=audit(user,"incident.opened","Incident",i["incidentId"],i["organizationId"],i["facilityId"],f"{i['incidentId']} opened at {f['name']}.",persist=False); store.transaction_puts([("Incident",i,None,True),("AuditEvent",aud,None,True)]); return i
+    aud=audit(user,"incident.opened","Incident",i["incidentId"],i["organizationId"],i["facilityId"],f"{i['incidentId']} opened at {f['name']}.",persist=False)
+    store.put("Incident",i,create_only=True)
+    try:
+        store.put("AuditEvent",aud,create_only=True)
+    except Exception:
+        logger.exception("Incident %s was created but its audit event could not be stored",i["incidentId"])
+    return i
 
 @router.patch("/incidents/{incident_id}")
 def update_incident(incident_id:str,body:dict=Body(...),user=Depends(actor),idem_key:str|None=Header(default=None,alias="Idempotency-Key")):
@@ -211,7 +226,13 @@ def update_incident(incident_id:str,body:dict=Body(...),user=Depends(actor),idem
             cur["status"]=status
             if status=="RESOLVED": cur["resolvedAt"]=stamp()
             if status=="IN_PROGRESS" and cur.get("resolvedAt"): cur["resolvedAt"]=None
-        old=cur["version"]; cur.update(version=old+1,updatedAt=stamp()); aud=audit(user,f"incident.{cur['status'].lower()}","Incident",incident_id,cur["organizationId"],cur["facilityId"],f"{incident_id} at {f['name']} updated.",persist=False); store.transaction_puts([("Incident",cur,old,False),("AuditEvent",aud,None,True)]); return cur
+        old=cur["version"]; cur.update(version=old+1,updatedAt=stamp()); aud=audit(user,f"incident.{cur['status'].lower()}","Incident",incident_id,cur["organizationId"],cur["facilityId"],f"{incident_id} at {f['name']} updated.",persist=False)
+        store.put("Incident",cur,expected_version=old)
+        try:
+            store.put("AuditEvent",aud,create_only=True)
+        except Exception:
+            logger.exception("Incident %s was updated but its audit event could not be stored",incident_id)
+        return cur
     if idem_key: return idempotent(user,idem_key,{"incidentId":incident_id,**body},action)
     return action()
 
@@ -228,14 +249,26 @@ def create_handoff(body:dict=Body(...),user=Depends(actor)):
     for ident in h["pendingTransferIds"]:
         t=get("Transfer",ident)
         if f["facilityId"] not in {t["sourceFacilityId"],t["destinationFacilityId"]}: raise invalid("Every transfer must involve the handoff facility.")
-    aud=audit(user,"handoff.created","Handoff",h["handoffId"],h["organizationId"],h["facilityId"],f"{h['shiftLabel']} handoff recorded at {f['name']}; awaiting review.",persist=False); store.transaction_puts([("Handoff",h,None,True),("AuditEvent",aud,None,True)]); return h
+    aud=audit(user,"handoff.created","Handoff",h["handoffId"],h["organizationId"],h["facilityId"],f"{h['shiftLabel']} handoff recorded at {f['name']}; awaiting review.",persist=False)
+    store.put("Handoff",h,create_only=True)
+    try:
+        store.put("AuditEvent",aud,create_only=True)
+    except Exception:
+        logger.exception("Handoff %s was created but its audit event could not be stored",h["handoffId"])
+    return h
 
 @router.post("/handoffs/{handoff_id}/acknowledge")
 def acknowledge_handoff(handoff_id:str,user=Depends(actor)):
     require(user,"handoff.write"); h=get("Handoff",handoff_id); get_facility(user,h["facilityId"])
     if h["status"]=="ACKNOWLEDGED": raise conflict("INVALID_STATE_TRANSITION","This handoff was already acknowledged.")
     if h["createdBy"]==user["userId"]: raise forbidden("Incoming staff must acknowledge a handoff — not the person who wrote it.")
-    old=h.get("version",1); h.update(status="ACKNOWLEDGED",reviewedBy=user["userId"],acknowledgedAt=stamp(),version=old+1); aud=audit(user,"handoff.acknowledged","Handoff",handoff_id,h["organizationId"],h["facilityId"],f"{h['shiftLabel']} handoff acknowledged.",persist=False); store.transaction_puts([("Handoff",h,old,False),("AuditEvent",aud,None,True)]); return h
+    old=h.get("version",1); h.update(status="ACKNOWLEDGED",reviewedBy=user["userId"],acknowledgedAt=stamp(),version=old+1); aud=audit(user,"handoff.acknowledged","Handoff",handoff_id,h["organizationId"],h["facilityId"],f"{h['shiftLabel']} handoff acknowledged.",persist=False)
+    store.put("Handoff",h,expected_version=old)
+    try:
+        store.put("AuditEvent",aud,create_only=True)
+    except Exception:
+        logger.exception("Handoff %s was acknowledged but its audit event could not be stored",handoff_id)
+    return h
 
 @router.get("/shifts")
 def shifts(user=Depends(actor)): return _facility_rows(user,"Shift")

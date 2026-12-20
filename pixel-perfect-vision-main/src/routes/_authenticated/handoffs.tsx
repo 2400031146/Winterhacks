@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, Plus } from "lucide-react";
 import { useState } from "react";
@@ -16,7 +16,7 @@ import { q } from "@/services/api/queries";
 
 export const Route = createFileRoute("/_authenticated/handoffs")({
   head: () => pageHead("Shift handoffs", "What the outgoing shift recorded and whether the incoming shift has acknowledged it."),
-  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.handoffs()), c.ensureQueryData(q.facilities()), c.ensureQueryData(q.staff()), c.ensureQueryData(q.incidents()), c.ensureQueryData(q.transfers())]),
+  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.handoffs()), c.ensureQueryData(q.facilities()), c.ensureQueryData(q.incidents()), c.ensureQueryData(q.transfers())]),
   component: Handoffs,
 });
 
@@ -24,7 +24,8 @@ function Handoffs() {
   const me = useMe();
   const { data: handoffs } = useSuspenseQuery(q.handoffs());
   const { data: facilities } = useSuspenseQuery(q.facilities());
-  const { data: staff } = useSuspenseQuery(q.staff());
+  const canViewStaff = useCan("staff.view");
+  const staff = useQuery({ ...q.staff(), enabled: canViewStaff }).data ?? [];
   const canWrite = useCan("handoff.write");
   const [creating, setCreating] = useState(false);
   const fname = (id: string) => facilities.find((f) => f.facilityId === id)?.name ?? id;

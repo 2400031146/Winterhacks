@@ -28,7 +28,12 @@ async def http_error(_:Request,exc:HTTPException):
 
 @app.exception_handler(Exception)
 async def unexpected_error(_:Request,exc:Exception):
-    logging.getLogger("havenmesh.errors").exception("unhandled application error",exc_info=exc)
+    logging.getLogger("havenmesh.errors").error(
+        "unhandled application error: %s: %s",
+        type(exc).__name__,
+        exc,
+        exc_info=(type(exc),exc,exc.__traceback__),
+    )
     return JSONResponse(status_code=500,content={"error":{"code":"INTERNAL_ERROR","message":"The server could not complete this request."}})
 
 @app.get("/health/live",tags=["health"])

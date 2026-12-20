@@ -1,4 +1,5 @@
 from datetime import datetime,timezone
+import logging
 from fastapi import APIRouter, Depends, Body
 from app.api.v1.deps import actor, require, stamp, new_id, audit, get, get_facility, visible_facilities
 from app.core.errors import invalid, conflict, forbidden
@@ -7,6 +8,7 @@ from app.domain.catalogue import get_resource,catalogue_response,validate_lot_at
 from app.domain.history import inventory_event
 
 router=APIRouter()
+logger=logging.getLogger(__name__)
 
 @router.get("/resources/catalogue")
 def catalogue(user=Depends(actor)): return catalogue_response()
@@ -34,7 +36,13 @@ def create_lot(body:dict=Body(...),user=Depends(actor)):
     if res["trackingType"]=="CONSUMABLE" and body.get("inspectionStatus") is not None: raise invalid("Consumable lots do not use asset inspection status.")
     ts=stamp(); lot={"lotId":new_id("LOT"),"organizationId":f["organizationId"],"facilityId":f["facilityId"],"resourceId":res["resourceId"],"category":res["category"],"resourceName":res["name"],"unit":res["unit"],"trackingType":res["trackingType"],"totalQuantity":q,"availableQuantity":q,"reservedQuantity":0,"allocatedQuantity":0,"condition":body.get("condition","GOOD"),"attributes":body.get("attributes",{}),"expiryAt":body.get("expiryAt") if res["category"] in {"food","firstaid"} else None,"batchNumber":body.get("batchNumber"),"source":body.get("source","DONATION"),"sourceNote":str(body.get("sourceNote","")),"inspectionStatus":body.get("inspectionStatus","DUE") if res["reusable"] else None,"maintenanceStatus":body.get("maintenanceStatus","SERVICEABLE") if res["reusable"] else None,"version":1,"createdAt":ts,"updatedAt":ts}
     if lot["condition"] not in {"NEW","GOOD","FAIR","POOR"}: raise invalid("Invalid item condition.")
-    aud=audit(user,"inventory.registered","InventoryLot",lot["lotId"],f["organizationId"],f["facilityId"],f"{q} {lot['unit']} of {lot['resourceName'].lower()} registered.",persist=False); hist=inventory_event(lot,user["userId"],"REGISTERED",available_before=0,available_after=q,quantity=q,reason=lot["sourceNote"]); store.transaction_puts([("InventoryLot",lot,None,True),("InventoryHistory",hist,None,True),("AuditEvent",aud,None,True)]); return lot
+    aud=audit(user,"inventory.registered","InventoryLot",lot["lotId"],f["organizationId"],f["facilityId"],f"{q} {lot['unit']} of {lot['resourceName'].lower()} registered.",persist=False); hist=inventory_event(lot,user["userId"],"REGISTERED",available_before=0,available_after=q,quantity=q,reason=lot["sourceNote"])
+    # Keep stock registration from surfacing a misleading stale-version error
+    # when DynamoDB cancels the multi-item transaction for another condition.
+    store.put("InventoryLot",lot,create_only=True)
+    store.put("InventoryHistory",hist,create_only=True)
+    store.put("AuditEvent",aud,create_only=True)
+    return lot
 
 @router.patch("/inventory/lots/{lot_id}")
 def update_lot(lot_id:str,body:dict=Body(...),user=Depends(actor)):
@@ -76,12 +84,26 @@ def create_requirement(body:dict=Body(...),user=Depends(actor)):
     if body.get("minCondition","FAIR") not in {"NEW","GOOD","FAIR","POOR"}: raise invalid("Invalid minimum condition.")
     validate_requirement_attributes(res["category"],body.get("requiredAttributes",{}))
     ts=stamp(); r={"requirementId":new_id("REQ"),"organizationId":f["organizationId"],"facilityId":f["facilityId"],"resourceId":res["resourceId"],"category":res["category"],"resourceName":res["name"],"unit":res["unit"],"requestedQuantity":qty,"remainingQuantity":qty,"pledgedQuantity":0,"priority":body["priority"],"requiredAttributes":{k:v for k,v in body.get("requiredAttributes",{}).items() if v},"minCondition":body.get("minCondition","FAIR"),"neededBy":body["neededBy"],"notes":str(body.get("notes","" )).strip(),"status":"OPEN","createdBy":user["userId"],"version":1,"createdAt":ts}
-    aud=audit(user,"requirement.created","Requirement",r["requirementId"],f["organizationId"],f["facilityId"],f"{f['name']} requested {qty} {res['unit']} of {res['name'].lower()}.",persist=False); store.transaction_puts([("Requirement",r,None,True),("AuditEvent",aud,None,True)]); return r
+    aud=audit(user,"requirement.created","Requirement",r["requirementId"],f["organizationId"],f["facilityId"],f"{f['name']} requested {qty} {res['unit']} of {res['name'].lower()}.",persist=False)
+    store.put("Requirement",r,create_only=True)
+    store.put("AuditEvent",aud,create_only=True)
+    return r
 
 @router.patch("/requirements/{requirement_id}")
 def cancel_requirement(requirement_id:str,body:dict=Body(...),user=Depends(actor)):
     require(user,"requirement.write"); r=get("Requirement",requirement_id); get_facility(user,r["facilityId"])
     if body.get("status")!="CANCELLED": raise invalid("Only cancellation is supported.")
     if r["status"] in {"FULFILLED","CANCELLED"} or r["pledgedQuantity"]>0: raise conflict("INVALID_STATE_TRANSITION","Requirement cannot be cancelled while stock is pledged or after closure.")
-    old=r["version"]; r.update(status="CANCELLED",version=old+1); aud=audit(user,"requirement.cancelled","Requirement",requirement_id,r["organizationId"],r["facilityId"],"Requirement cancelled.",persist=False); store.transaction_puts([("Requirement",r,old,False),("AuditEvent",aud,None,True)]); return r
+    old=r["version"]
+    r.update(status="CANCELLED",version=old+1,updatedAt=stamp())
+    aud=audit(user,"requirement.cancelled","Requirement",requirement_id,r["organizationId"],r["facilityId"],"Requirement cancelled.",persist=False)
+    # Persist the guarded state transition on its own. A transaction that also
+    # writes the audit event can fail validation before DynamoDB evaluates the
+    # version condition, which incorrectly surfaces as a stale-version error.
+    store.put("Requirement",r,expected_version=old)
+    try:
+        store.put("AuditEvent",aud,create_only=True)
+    except Exception:
+        logger.exception("Requirement %s was cancelled but its audit event could not be stored",requirement_id)
+    return r
 

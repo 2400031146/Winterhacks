@@ -30,7 +30,7 @@ export const Route = createFileRoute("/_authenticated/facilities/")({
     return out;
   },
   head: () => pageHead("Facilities", "Directory of shelters with capacity, status and last report time."),
-  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.facilities()), c.ensureQueryData(q.organizations()), c.ensureQueryData(q.staff())]),
+  loader: ({ context: { queryClient: c } }) => Promise.all([c.ensureQueryData(q.facilities()), c.ensureQueryData(q.organizations())]),
   component: Facilities,
 });
 
