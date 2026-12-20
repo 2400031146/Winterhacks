@@ -106,8 +106,15 @@ def update_transfer(transfer_id:str,body:dict=Body(...),user=Depends(actor),idem
         if target=="RESERVED": entries.extend(_reserve_transfer(user,cur))
         if target=="PICKED_UP": cur["dispatchedBy"]=user["userId"]
         if target in {"CANCELLED","FAILED"}: entries.extend(_release_transfer(cur,user["userId"]))
-        old=cur["version"]; cur.update(status=target,version=old+1,updatedAt=stamp()); entries.append(("Transfer",cur,old,False))
-        aud=audit(user,f"transfer.{target.lower()}","Transfer",transfer_id,cur["organizationId"],cur["destinationFacilityId"],f"{transfer_id} is now {target.lower()}.",persist=False); store.transaction_puts(entries)
+        old=cur["version"]; cur.update(status=target,version=old+1,updatedAt=stamp())
+        aud=audit(user,f"transfer.{target.lower()}","Transfer",transfer_id,cur["organizationId"],cur["destinationFacilityId"],f"{transfer_id} is now {target.lower()}.",persist=False)
+        if entries:
+            entries.append(("Transfer",cur,old,False))
+            store.transaction_puts(entries)
+        else:
+            # A one-record transaction adds no atomicity and has surfaced DynamoDB
+            # key-marshalling failures. Use the resource API's conditional write.
+            store.put("Transfer",cur,expected_version=old)
         try: store.put("AuditEvent",aud,create_only=True)
         except Exception: logger.exception("Transfer %s changed state but its audit event could not be stored",transfer_id)
         return cur
